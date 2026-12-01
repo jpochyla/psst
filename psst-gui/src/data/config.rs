@@ -114,6 +114,7 @@ pub struct Config {
     pub audio_quality: AudioQuality,
     pub theme: Theme,
     pub volume: f64,
+    #[serde(deserialize_with = "deserialize_last_route")]
     pub last_route: Option<Nav>,
     pub queue_behavior: QueueBehavior,
     pub show_track_cover: bool,
@@ -133,6 +134,16 @@ pub struct Config {
     /// Cached Web API OAuth token (access + refresh + expiry).
     #[data(ignore)]
     webapi_token: Option<WebApiToken>,
+}
+
+/// Routes come and go between versions.  A saved route this build no longer
+/// knows must not make the whole config unreadable, so it falls back to none.
+fn deserialize_last_route<'de, D>(deserializer: D) -> Result<Option<Nav>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let value = serde_json::Value::deserialize(deserializer)?;
+    Ok(serde_json::from_value(value).ok())
 }
 
 impl Default for Config {
