@@ -19,7 +19,7 @@ use psst_core::{
 };
 use serde::{Deserialize, Serialize};
 
-use super::{Nav, Promise, QueueBehavior, SliderScrollScale};
+use super::{Nav, Promise, QueueBehavior, SliderScrollScale, TrackId};
 use crate::ui::theme;
 
 #[derive(Clone, Debug, Data, Lens)]
@@ -115,6 +115,9 @@ pub struct Config {
     pub theme: Theme,
     pub volume: f64,
     pub last_route: Option<Nav>,
+    /// The track that was playing most recently, offered again on the next
+    /// start.
+    pub last_track: Option<TrackId>,
     pub queue_behavior: QueueBehavior,
     pub show_track_cover: bool,
     pub window_size: Size,
@@ -143,6 +146,7 @@ impl Default for Config {
             theme: Default::default(),
             volume: 1.0,
             last_route: Default::default(),
+            last_track: Default::default(),
             queue_behavior: Default::default(),
             show_track_cover: Default::default(),
             window_size: Size::new(theme::grid(80.0), theme::grid(100.0)),

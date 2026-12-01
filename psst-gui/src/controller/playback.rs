@@ -41,6 +41,9 @@ pub struct PlaybackController {
     has_scrobbled: bool,
     scrobbler: Option<Scrobbler>,
     startup: bool,
+    // The track from the previous run is on display, but the player has not
+    // been given it yet.
+    restored: bool,
 }
 fn init_scrobbler_instance(data: &AppState) -> Option<Scrobbler> {
     if data.config.lastfm_enable {
@@ -78,6 +81,7 @@ impl PlaybackController {
             has_scrobbled: false,
             scrobbler: None,
             startup: true,
+            restored: false,
         }
     }
 
@@ -357,6 +361,16 @@ impl PlaybackController {
         self.send(PlayerEvent::Command(PlayerCommand::PauseOrResume));
     }
 
+    /// Start the restored track if it is still waiting.  Returns whether it
+    /// was, in which case there is nothing in the player to resume.
+    fn play_restored(&mut self, data: &AppState) -> bool {
+        let restored = std::mem::take(&mut self.restored);
+        if restored {
+            self.play(&data.playback.queue, 0);
+        }
+        restored
+    }
+
     fn previous(&mut self) {
         self.send(PlayerEvent::Command(PlayerCommand::Previous));
     }
@@ -435,6 +449,7 @@ where
             }
             Event::Command(cmd) if cmd.is(cmd::PLAYBACK_LOADING) => {
                 let item = cmd.get_unchecked(cmd::PLAYBACK_LOADING);
+                self.restored = false;
 
                 if let Some(queued) = data.queued_entry(*item) {
                     data.loading_playback(queued.item, queued.origin);
@@ -491,8 +506,20 @@ where
                 ctx.set_handled();
             }
             Event::Command(cmd) if cmd.is(cmd::PLAYBACK_STOPPED) => {
+                self.restored = false;
                 data.stop_playback();
                 self.update_media_control_playback(&data.playback);
+                ctx.set_handled();
+            }
+            Event::Command(cmd) if cmd.is(cmd::PLAYBACK_RESTORED) => {
+                // Whatever was started in the meantime wins.
+                if data.playback.now_playing.is_none() {
+                    let track = cmd.get_unchecked(cmd::PLAYBACK_RESTORED);
+                    data.restore_playback(track.clone());
+                    self.restored = true;
+                    self.update_media_control_playback(&data.playback);
+                    self.update_media_control_metadata(&data.playback);
+                }
                 ctx.set_handled();
             }
             Event::Command(cmd) if cmd.is(cmd::PLAY_TRACKS) => {
@@ -514,7 +541,9 @@ where
                 ctx.set_handled();
             }
             Event::Command(cmd) if cmd.is(cmd::PLAY_RESUME) => {
-                self.resume();
+                if !self.play_restored(data) {
+                    self.resume();
+                }
                 ctx.set_handled();
             }
             Event::Command(cmd) if cmd.is(cmd::PLAY_PREVIOUS) => {
@@ -560,7 +589,9 @@ where
             }
             // Keyboard shortcuts.
             Event::KeyDown(key) if key.code == Code::Space => {
-                self.pause_or_resume();
+                if !self.play_restored(data) {
+                    self.pause_or_resume();
+                }
                 ctx.set_handled();
             }
             Event::KeyDown(key) if key.code == Code::ArrowRight => {
@@ -612,6 +643,10 @@ where
                 // Initialize values loaded from the config.
                 self.set_volume(data.playback.volume);
                 self.set_queue_behavior(data.playback.queue_behavior);
+
+                if let Some(track_id) = data.config.last_track {
+                    ctx.submit_command(cmd::RESTORE_LAST_TRACK.with(track_id));
+                }
 
                 // Request focus so we can receive keyboard events.
                 ctx.submit_command(cmd::SET_FOCUS.to(ctx.widget_id()));

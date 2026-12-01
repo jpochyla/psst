@@ -252,12 +252,37 @@ impl AppState {
     }
 
     pub fn start_playback(&mut self, item: Playable, origin: PlaybackOrigin, progress: Duration) {
+        // Remembered for the next start.  Only tracks can be restored, so an
+        // episode clears it rather than leaving an older track behind.
+        self.config.last_track = item.track().map(|track| track.id);
         self.common_ctx_mut().now_playing.replace(item.clone());
         self.playback.state = PlaybackState::Playing;
         self.playback.now_playing.replace(NowPlaying {
             item,
             origin,
             progress,
+            library: Arc::clone(&self.library),
+        });
+    }
+
+    /// Show the track from the previous run as paused at its start.  Nothing
+    /// is handed to the player yet; that happens once it is resumed.
+    pub fn restore_playback(&mut self, track: Arc<Track>) {
+        let origin = track
+            .album
+            .clone()
+            .map_or(PlaybackOrigin::Home, PlaybackOrigin::Album);
+        let item = Playable::Track(track);
+        self.playback.queue = Vector::unit(QueueEntry {
+            item: item.clone(),
+            origin: origin.clone(),
+        });
+        self.common_ctx_mut().now_playing.replace(item.clone());
+        self.playback.state = PlaybackState::Paused;
+        self.playback.now_playing.replace(NowPlaying {
+            item,
+            origin,
+            progress: Duration::default(),
             library: Arc::clone(&self.library),
         });
     }
