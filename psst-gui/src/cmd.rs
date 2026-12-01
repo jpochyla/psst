@@ -11,6 +11,7 @@ use crate::{
 
 // Widget IDs
 pub const WIDGET_SEARCH_INPUT: WidgetId = WidgetId::reserved(1);
+pub const WIDGET_PLAYBACK: WidgetId = WidgetId::reserved(2);
 
 // Common
 pub const SHOW_MAIN: Selector = Selector::new("app.show-main");

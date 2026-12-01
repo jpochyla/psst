@@ -40,6 +40,7 @@ pub fn panel_widget() -> impl Widget<AppState> {
         .on_command(ADD_TO_QUEUE, |_, _, data| {
             data.info_alert("Track added to queue.")
         })
+        .with_id(cmd::WIDGET_PLAYBACK)
 }
 
 fn playing_item_widget() -> impl Widget<NowPlaying> {

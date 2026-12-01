@@ -4,9 +4,40 @@ use crate::{
     ui::{album, artist, library, lyrics, playlist, recommend, search, show},
 };
 use druid::widget::{prelude::*, Controller};
-use druid::Code;
+use druid::{
+    commands, Code, Command, HotKey, InternalLifeCycle, KeyEvent, SysMods, WindowId,
+};
 
 pub struct NavController;
+
+/// The shortcuts of the main menu in `ui::menu`.  Only macOS gets that menu,
+/// so on the other platforms its hotkeys would not exist; they are matched
+/// here instead.  Keep the two in sync.
+fn menu_shortcut(key: &KeyEvent, window: WindowId) -> Option<Command> {
+    if cfg!(target_os = "macos") {
+        return None;
+    }
+    let pressed = |character: &str| HotKey::new(SysMods::Cmd, character).matches(key);
+
+    Some(if pressed("1") {
+        cmd::NAVIGATE.with(Nav::Home)
+    } else if pressed("2") {
+        cmd::NAVIGATE.with(Nav::SavedTracks)
+    } else if pressed("3") {
+        cmd::NAVIGATE.with(Nav::SavedAlbums)
+    } else if pressed("4") {
+        cmd::NAVIGATE.with(Nav::Shows)
+    } else if pressed("l") {
+        cmd::SET_FOCUS.to(cmd::WIDGET_SEARCH_INPUT)
+    } else if pressed("f") {
+        cmd::TOGGLE_FINDER.with(())
+    } else if pressed("q") {
+        // Closing the main window saves the config and then quits.
+        commands::CLOSE_WINDOW.to(window)
+    } else {
+        return None;
+    })
+}
 
 impl NavController {
     fn load_route_data(&self, ctx: &mut EventCtx, data: &mut AppState) {
@@ -127,6 +158,14 @@ where
                 ctx.set_handled();
                 self.load_route_data(ctx, data);
             }
+            Event::KeyDown(key) => {
+                if let Some(command) = menu_shortcut(key, ctx.window_id()) {
+                    ctx.submit_command(command);
+                    ctx.set_handled();
+                } else {
+                    child.event(ctx, event, data, env);
+                }
+            }
             _ => {
                 child.event(ctx, event, data, env);
             }
@@ -148,6 +187,15 @@ where
             ctx.submit_command(
                 cmd::NAVIGATE.with(data.config.last_route.to_owned().unwrap_or_default()),
             );
+        }
+        if let LifeCycle::Internal(InternalLifeCycle::RouteFocusChanged { new: None, .. }) = event {
+            // Druid has no "ambient focus", and without a focused widget it
+            // drops key events before they reach anyone, shortcuts included.
+            // So when a text box gives the focus up, hand it to the playback
+            // bar.  This has to be caught here at the root: a focus change is
+            // only routed towards the widgets involved, so the playback bar
+            // does not get to see one that happens elsewhere.
+            ctx.submit_command(cmd::SET_FOCUS.to(cmd::WIDGET_PLAYBACK));
         }
         child.lifecycle(ctx, event, data, env)
     }
