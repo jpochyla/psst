@@ -267,8 +267,14 @@ impl AppState {
         });
     }
 
-    /// Show track or episode from the previous run as paused at its start.
-    pub fn restore_playback(&mut self, item: Playable) {
+    /// Show track or episode from the previous run as paused where it was left.
+    pub fn restore_playback(&mut self, item: Playable, progress: Duration) {
+        // Too close to the end to be worth resuming.
+        let progress = if progress + Duration::from_secs(5) < item.duration() {
+            progress
+        } else {
+            Duration::ZERO
+        };
         let origin = match &item {
             Playable::Track(track) => track
                 .album
@@ -285,7 +291,7 @@ impl AppState {
         self.playback.now_playing.replace(NowPlaying {
             item,
             origin,
-            progress: Duration::default(),
+            progress,
             library: Arc::clone(&self.library),
         });
     }

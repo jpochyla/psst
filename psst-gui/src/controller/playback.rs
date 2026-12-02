@@ -14,6 +14,7 @@ use psst_core::{
     audio::{normalize::NormalizationLevel, output::DefaultAudioOutput},
     cache::Cache,
     cdn::Cdn,
+    item_id::ItemId,
     lastfm::LastFmClient,
     player::{item::PlaybackItem, PlaybackConfig, Player, PlayerCommand, PlayerEvent},
     session::SessionService,
@@ -43,6 +44,7 @@ pub struct PlaybackController {
     scrobbler: Option<Scrobbler>,
     startup: bool,
     restored: bool,
+    resume_at: Option<(ItemId, Duration)>,
 }
 fn init_scrobbler_instance(data: &AppState) -> Option<Scrobbler> {
     if data.config.lastfm_enable {
@@ -81,6 +83,7 @@ impl PlaybackController {
             scrobbler: None,
             startup: true,
             restored: false,
+            resume_at: None,
         }
     }
 
@@ -363,6 +366,12 @@ impl PlaybackController {
     fn play_restored(&mut self, data: &AppState) -> bool {
         let restored = std::mem::take(&mut self.restored);
         if restored {
+            self.resume_at = data
+                .playback
+                .now_playing
+                .as_ref()
+                .filter(|now_playing| !now_playing.progress.is_zero())
+                .map(|now_playing| (now_playing.item.id(), now_playing.progress));
             self.play(&data.playback.queue, 0);
         }
         restored
@@ -460,12 +469,22 @@ where
             Event::Command(cmd) if cmd.is(cmd::PLAYBACK_PLAYING) => {
                 let (item, progress) = cmd.get_unchecked(cmd::PLAYBACK_PLAYING);
 
+                // The player always starts at the beginning, so a restored
+                // item is moved to where it was left once it plays.
+                let progress = match self.resume_at.take() {
+                    Some((resumed, position)) if resumed == *item => {
+                        self.seek(position);
+                        position
+                    }
+                    _ => progress.to_owned(),
+                };
+
                 // Song has changed, so we reset the has_scrobbled value
                 self.has_scrobbled = false;
                 self.report_now_playing(&data.playback);
 
                 if let Some(queued) = data.queued_entry(*item) {
-                    data.start_playback(queued.item, queued.origin, progress.to_owned());
+                    data.start_playback(queued.item, queued.origin, progress);
                     self.update_media_control_playback(&data.playback);
                     self.update_media_control_metadata(&data.playback);
                     if let Some(now_playing) = &data.playback.now_playing {
@@ -512,7 +531,7 @@ where
                 // Whatever was started in the meantime wins.
                 if data.playback.now_playing.is_none() {
                     let item = cmd.get_unchecked(cmd::PLAYBACK_RESTORED);
-                    data.restore_playback(item.clone());
+                    data.restore_playback(item.clone(), data.config.last_position);
                     self.restored = true;
                     self.update_media_control_playback(&data.playback);
                     self.update_media_control_metadata(&data.playback);
