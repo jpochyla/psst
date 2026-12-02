@@ -1994,9 +1994,7 @@ impl WebApi {
     ///
     /// Spotify's web player powers "Go to song radio" with the internal
     /// `inspiredby-mix` service on `spclient`, which turns a seed URI into a
-    /// generated playlist, e.g. `spotify:playlist:37i9dQZF1E8…`.  The Web API
-    /// answers 404 for those, and `get_playlist_tracks` reads them through
-    /// pathfinder instead.
+    /// generated playlist.
     pub fn song_radio(&self, seed: TrackId) -> Result<SongRadio, Error> {
         #[derive(Deserialize)]
         #[serde(rename_all = "camelCase")]
@@ -2034,8 +2032,25 @@ impl WebApi {
             })?;
 
         let tracks = self.get_playlist_tracks(playlist_id)?;
+        // let seed_features = self.get_audio_features(seed).ok();
         Ok(SongRadio { seed, tracks })
     }
+
+    // Not surfaced in the UI yet, see `AudioFeatures` in `data/radio.rs`.
+    //
+    // /// Fetch the audio features (energy, valence, tempo, ...) of a track from
+    // /// the internal `audio-attributes` service on `spclient`.
+    // pub fn get_audio_features(&self, id: TrackId) -> Result<AudioFeatures, Error> {
+    //     let request = RequestBuilder::new(
+    //         format!("audio-attributes/v1/audio-features/{}", id.0.to_base62()),
+    //         Method::Get,
+    //         None,
+    //     )
+    //     .set_base_uri("spclient.wg.spotify.com")
+    //     .query("format", "json")
+    //     .partner_auth();
+    //     self.load(&request)
+    // }
 }
 
 /// Image endpoints.
