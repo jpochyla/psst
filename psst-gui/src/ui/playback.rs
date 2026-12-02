@@ -46,7 +46,9 @@ pub fn panel_widget() -> impl Widget<AppState> {
             |track_id: TrackId| WebApi::global().get_track(&track_id.0.to_base62()),
             |_, _, _| {},
             |ctx, _, (_, result)| match result {
-                Ok(track) => ctx.submit_command(cmd::PLAYBACK_RESTORED.with(track)),
+                Ok(track) => {
+                    ctx.submit_command(cmd::PLAYBACK_RESTORED.with(Playable::Track(track)))
+                }
                 // Not worth an alert: the track may simply be gone.
                 Err(err) => log::warn!("failed to restore the last track: {err}"),
             },

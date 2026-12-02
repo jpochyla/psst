@@ -19,7 +19,7 @@ use psst_core::{
 };
 use serde::{Deserialize, Serialize};
 
-use super::{Nav, Promise, QueueBehavior, SliderScrollScale, TrackId};
+use super::{LastEpisode, Nav, Promise, QueueBehavior, SliderScrollScale, TrackId};
 use crate::ui::theme;
 
 #[derive(Clone, Debug, Data, Lens)]
@@ -116,6 +116,7 @@ pub struct Config {
     pub volume: f64,
     pub last_route: Option<Nav>,
     pub last_track: Option<TrackId>,
+    pub last_episode: Option<LastEpisode>,
     pub queue_behavior: QueueBehavior,
     pub show_track_cover: bool,
     pub window_size: Size,
@@ -145,6 +146,7 @@ impl Default for Config {
             volume: 1.0,
             last_route: Default::default(),
             last_track: Default::default(),
+            last_episode: Default::default(),
             queue_behavior: Default::default(),
             show_track_cover: Default::default(),
             window_size: Size::new(theme::grid(80.0), theme::grid(100.0)),

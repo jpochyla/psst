@@ -1,4 +1,5 @@
 use std::{
+    sync::Arc,
     thread::{self, JoinHandle},
     time::Duration,
 };
@@ -510,8 +511,8 @@ where
             Event::Command(cmd) if cmd.is(cmd::PLAYBACK_RESTORED) => {
                 // Whatever was started in the meantime wins.
                 if data.playback.now_playing.is_none() {
-                    let track = cmd.get_unchecked(cmd::PLAYBACK_RESTORED);
-                    data.restore_playback(track.clone());
+                    let item = cmd.get_unchecked(cmd::PLAYBACK_RESTORED);
+                    data.restore_playback(item.clone());
                     self.restored = true;
                     self.update_media_control_playback(&data.playback);
                     self.update_media_control_metadata(&data.playback);
@@ -642,6 +643,9 @@ where
 
                 if let Some(track_id) = data.config.last_track {
                     ctx.submit_command(cmd::RESTORE_LAST_TRACK.with(track_id));
+                } else if let Some(episode) = data.config.last_episode.clone() {
+                    let item = Playable::Episode(Arc::new(episode.into()));
+                    ctx.submit_command(cmd::PLAYBACK_RESTORED.with(item));
                 }
 
                 // Request focus so we can receive keyboard events.
