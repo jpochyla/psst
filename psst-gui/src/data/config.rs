@@ -115,8 +115,6 @@ pub struct Config {
     pub theme: Theme,
     pub volume: f64,
     pub last_route: Option<Nav>,
-    /// The track that was playing most recently, offered again on the next
-    /// start.
     pub last_track: Option<TrackId>,
     pub queue_behavior: QueueBehavior,
     pub show_track_cover: bool,

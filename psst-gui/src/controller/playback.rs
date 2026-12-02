@@ -41,8 +41,6 @@ pub struct PlaybackController {
     has_scrobbled: bool,
     scrobbler: Option<Scrobbler>,
     startup: bool,
-    // The track from the previous run is on display, but the player has not
-    // been given it yet.
     restored: bool,
 }
 fn init_scrobbler_instance(data: &AppState) -> Option<Scrobbler> {
@@ -361,8 +359,6 @@ impl PlaybackController {
         self.send(PlayerEvent::Command(PlayerCommand::PauseOrResume));
     }
 
-    /// Start the restored track if it is still waiting.  Returns whether it
-    /// was, in which case there is nothing in the player to resume.
     fn play_restored(&mut self, data: &AppState) -> bool {
         let restored = std::mem::take(&mut self.restored);
         if restored {
