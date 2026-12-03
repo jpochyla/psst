@@ -84,6 +84,16 @@ pub trait MyWidgetExt<T: Data>: Widget<T> + Sized + 'static {
             .on_mouse_click(MouseButton::Left, func)
     }
 
+    /// Like `on_left_click`, but shows the pointer cursor only while `enabled` holds.
+    fn on_left_click_when(
+        self,
+        enabled: impl Fn(&T) -> bool + 'static,
+        func: impl Fn(&mut EventCtx, &MouseEvent, &mut T, &Env) + 'static,
+    ) -> ControllerHost<ControllerHost<Self, ExCursor<T>>, ExClick<T>> {
+        ControllerHost::new(self, ExCursor::new(Cursor::Pointer).when(enabled))
+            .on_mouse_click(MouseButton::Left, func)
+    }
+
     fn on_right_click(
         self,
         func: impl Fn(&mut EventCtx, &MouseEvent, &mut T, &Env) + 'static,
