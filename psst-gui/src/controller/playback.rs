@@ -1,5 +1,6 @@
 use std::{
     cmp::Ordering,
+    sync::Arc,
     thread::{self, JoinHandle},
     time::Duration,
 };
@@ -8,14 +9,15 @@ use crossbeam_channel::Sender;
 use druid::{
     im::Vector,
     widget::{prelude::*, Controller},
-    Code, ExtEventSink, InternalLifeCycle, KbKey, WindowHandle,
+    Code, ExtEventSink, KbKey, WindowHandle,
 };
 use log::info;
 use psst_core::{
     audio::{normalize::NormalizationLevel, output::DefaultAudioOutput},
     cache::Cache,
     cdn::Cdn,
-    item_id::ItemId,
+    error::Error,
+    item_id::{ItemId, ItemIdType},
     lastfm::LastFmClient,
     player::{item::PlaybackItem, PlaybackConfig, Player, PlayerCommand, PlayerEvent},
     session::SessionService,
@@ -31,7 +33,7 @@ use crate::{
     data::Nav,
     data::{
         AppState, Config, NowPlaying, Playable, Playback, PlaybackOrigin, PlaybackState,
-        QueueBehavior, QueueEntry,
+        QueueBehavior, QueueEntry, TrackId,
     },
     ui::lyrics,
 };
@@ -44,6 +46,8 @@ pub struct PlaybackController {
     has_scrobbled: bool,
     scrobbler: Option<Scrobbler>,
     startup: bool,
+    restored: bool,
+    resume_at: Option<(ItemId, Duration)>,
 }
 fn init_scrobbler_instance(data: &AppState) -> Option<Scrobbler> {
     if data.config.lastfm_enable {
@@ -81,6 +85,8 @@ impl PlaybackController {
             has_scrobbled: false,
             scrobbler: None,
             startup: true,
+            restored: false,
+            resume_at: None,
         }
     }
 
@@ -156,8 +162,15 @@ impl PlaybackController {
                         .unwrap();
                 }
                 PlayerEvent::Loaded {
-                    result: Err(err), ..
+                    item,
+                    result: Err(err),
                 } => {
+                    // No audio file, retrying will not help.
+                    if matches!(err, Error::MediaFileNotFound) {
+                        event_sink
+                            .submit_command(cmd::PLAYBACK_UNPLAYABLE, item.item_id, widget_id)
+                            .unwrap();
+                    }
                     event_sink
                         .submit_command(cmd::PLAYBACK_LOAD_FAILED, err.to_string(), widget_id)
                         .unwrap();
@@ -364,6 +377,20 @@ impl PlaybackController {
         self.send(PlayerEvent::Command(PlayerCommand::PauseOrResume));
     }
 
+    fn play_restored(&mut self, data: &AppState) -> bool {
+        let restored = std::mem::take(&mut self.restored);
+        if restored {
+            self.resume_at = data
+                .playback
+                .now_playing
+                .as_ref()
+                .filter(|now_playing| !now_playing.progress.is_zero())
+                .map(|now_playing| (now_playing.item.id(), now_playing.progress));
+            self.play(&data.playback.queue, 0);
+        }
+        restored
+    }
+
     fn previous(&mut self) {
         self.send(PlayerEvent::Command(PlayerCommand::Previous));
     }
@@ -455,6 +482,7 @@ where
             }
             Event::Command(cmd) if cmd.is(cmd::PLAYBACK_LOADING) => {
                 let item = cmd.get_unchecked(cmd::PLAYBACK_LOADING);
+                self.restored = false;
 
                 if let Some(queued) = data.queued_entry(*item) {
                     data.loading_playback(queued.item, queued.origin);
@@ -477,12 +505,23 @@ where
                 {
                     data.added_queue.displayed_queue.remove(0);
                 }
+
+                // The player always starts at the beginning, so a restored
+                // item is moved to where it was left once it plays.
+                let progress = match self.resume_at.take() {
+                    Some((resumed, position)) if resumed == *item => {
+                        self.seek(position);
+                        position
+                    }
+                    _ => progress.to_owned(),
+                };
+
                 // Song has changed, so we reset the has_scrobbled value
                 self.has_scrobbled = false;
                 self.report_now_playing(&data.playback);
 
                 if let Some(queued) = data.queued_entry(*item) {
-                    data.start_playback(queued.item, queued.origin, progress.to_owned());
+                    data.start_playback(queued.item, queued.origin, progress);
                     self.update_media_control_playback(&data.playback);
                     self.update_media_control_metadata(&data.playback);
                     if let Some(now_playing) = &data.playback.now_playing {
@@ -519,9 +558,28 @@ where
                 data.error_alert(cmd.get_unchecked(cmd::PLAYBACK_LOAD_FAILED));
                 ctx.set_handled();
             }
+            Event::Command(cmd) if cmd.is(cmd::PLAYBACK_UNPLAYABLE) => {
+                let item_id = *cmd.get_unchecked(cmd::PLAYBACK_UNPLAYABLE);
+                if item_id.id_type == ItemIdType::Track {
+                    data.mark_unplayable(TrackId(item_id));
+                }
+                ctx.set_handled();
+            }
             Event::Command(cmd) if cmd.is(cmd::PLAYBACK_STOPPED) => {
+                self.restored = false;
                 data.stop_playback();
                 self.update_media_control_playback(&data.playback);
+                ctx.set_handled();
+            }
+            Event::Command(cmd) if cmd.is(cmd::PLAYBACK_RESTORED) => {
+                // Whatever was started in the meantime wins.
+                if data.playback.now_playing.is_none() {
+                    let item = cmd.get_unchecked(cmd::PLAYBACK_RESTORED);
+                    data.restore_playback(item.clone(), data.config.last_position);
+                    self.restored = true;
+                    self.update_media_control_playback(&data.playback);
+                    self.update_media_control_metadata(&data.playback);
+                }
                 ctx.set_handled();
             }
             Event::Command(cmd) if cmd.is(cmd::PLAY_TRACKS) => {
@@ -543,7 +601,9 @@ where
                 ctx.set_handled();
             }
             Event::Command(cmd) if cmd.is(cmd::PLAY_RESUME) => {
-                self.resume();
+                if !self.play_restored(data) {
+                    self.resume();
+                }
                 ctx.set_handled();
             }
             Event::Command(cmd) if cmd.is(cmd::PLAY_PREVIOUS) => {
@@ -649,7 +709,9 @@ where
             }
             // Keyboard shortcuts.
             Event::KeyDown(key) if key.code == Code::Space => {
-                self.pause_or_resume();
+                if !self.play_restored(data) {
+                    self.pause_or_resume();
+                }
                 ctx.set_handled();
             }
             Event::KeyDown(key) if key.code == Code::ArrowRight => {
@@ -688,29 +750,28 @@ where
         data: &AppState,
         env: &Env,
     ) {
-        match event {
-            LifeCycle::WidgetAdded => {
-                self.open_audio_output_and_start_threads(
-                    data.session.clone(),
-                    data.config.playback(),
-                    ctx.get_external_handle(),
-                    ctx.widget_id(),
-                    ctx.window(),
-                );
+        if let LifeCycle::WidgetAdded = event {
+            self.open_audio_output_and_start_threads(
+                data.session.clone(),
+                data.config.playback(),
+                ctx.get_external_handle(),
+                ctx.widget_id(),
+                ctx.window(),
+            );
 
-                // Initialize values loaded from the config.
-                self.set_volume(data.playback.volume);
-                self.set_queue_behavior(data.playback.queue_behavior);
+            // Initialize values loaded from the config.
+            self.set_volume(data.playback.volume);
+            self.set_queue_behavior(data.playback.queue_behavior);
 
-                // Request focus so we can receive keyboard events.
-                ctx.submit_command(cmd::SET_FOCUS.to(ctx.widget_id()));
+            if let Some(track_id) = data.config.last_track {
+                ctx.submit_command(cmd::RESTORE_LAST_TRACK.with(track_id));
+            } else if let Some(episode) = data.config.last_episode.clone() {
+                let item = Playable::Episode(Arc::new(episode.into()));
+                ctx.submit_command(cmd::PLAYBACK_RESTORED.with(item));
             }
-            LifeCycle::Internal(InternalLifeCycle::RouteFocusChanged { new: None, .. }) => {
-                // Druid doesn't have any "ambient focus" concept, so we catch the situation
-                // when the focus is being lost and sign up to get focused ourselves.
-                ctx.submit_command(cmd::SET_FOCUS.to(ctx.widget_id()));
-            }
-            _ => {}
+
+            // Request focus so we can receive keyboard events.
+            ctx.submit_command(cmd::SET_FOCUS.to(ctx.widget_id()));
         }
         if self.startup {
             self.startup = false;

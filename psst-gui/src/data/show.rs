@@ -99,6 +99,46 @@ impl Episode {
     }
 }
 
+/// What is kept of an episode to show it again on the next start.  A single
+/// episode cannot be fetched by its id, so its display data is saved instead.
+#[derive(Clone, Debug, Data, Deserialize, Serialize)]
+pub struct LastEpisode {
+    pub id: EpisodeId,
+    pub name: Arc<str>,
+    pub show: ShowLink,
+    pub images: Vector<Image>,
+    pub duration: Duration,
+}
+
+impl From<&Episode> for LastEpisode {
+    fn from(episode: &Episode) -> Self {
+        Self {
+            id: episode.id,
+            name: episode.name.clone(),
+            show: episode.show.clone(),
+            images: episode.images.clone(),
+            duration: episode.duration,
+        }
+    }
+}
+
+impl From<LastEpisode> for Episode {
+    fn from(last: LastEpisode) -> Self {
+        Self {
+            id: last.id,
+            name: last.name,
+            show: last.show,
+            images: last.images,
+            description: "".into(),
+            languages: Vector::new(),
+            duration: last.duration,
+            release_date: None,
+            release_date_precision: None,
+            resume_point: None,
+        }
+    }
+}
+
 #[derive(Clone, Debug, Data, Lens, Deserialize)]
 pub struct ResumePoint {
     pub fully_played: bool,

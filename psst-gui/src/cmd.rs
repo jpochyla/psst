@@ -1,4 +1,4 @@
-use crate::data::Track;
+use crate::data::{Playable, Track, TrackId};
 use druid::{Selector, WidgetId};
 use psst_core::{item_id::ItemId, oauth::WebApiToken, player::item::PlaybackItem};
 use std::sync::Arc;
@@ -11,6 +11,7 @@ use crate::{
 
 // Widget IDs
 pub const WIDGET_SEARCH_INPUT: WidgetId = WidgetId::reserved(1);
+pub const WIDGET_PLAYBACK: WidgetId = WidgetId::reserved(2);
 
 // Common
 pub const SHOW_MAIN: Selector = Selector::new("app.show-main");
@@ -48,6 +49,11 @@ pub const PLAYBACK_RESUMING: Selector = Selector::new("app.playback-resuming");
 pub const PLAYBACK_BLOCKED: Selector = Selector::new("app.playback-blocked");
 pub const PLAYBACK_STOPPED: Selector = Selector::new("app.playback-stopped");
 pub const PLAYBACK_LOAD_FAILED: Selector<String> = Selector::new("app.playback-load-failed");
+pub const PLAYBACK_UNPLAYABLE: Selector<ItemId> = Selector::new("app.playback-unplayable");
+
+// Playback restore
+pub const RESTORE_LAST_TRACK: Selector<TrackId> = Selector::new("app.restore-last-track");
+pub const PLAYBACK_RESTORED: Selector<Playable> = Selector::new("app.playback-restored");
 
 // Playback control
 pub const PLAY: Selector<usize> = Selector::new("app.play-index");

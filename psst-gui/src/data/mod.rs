@@ -56,7 +56,7 @@ pub use crate::data::{
         RecommendationsRequest, Toggled,
     },
     search::{Search, SearchResults, SearchTopic},
-    show::{Episode, Show, ShowDetail, ShowEpisodes, ShowLink},
+    show::{Episode, LastEpisode, Show, ShowDetail, ShowEpisodes, ShowLink},
     slider_scroll_scale::SliderScrollScale,
     track::{AudioAnalysis, Track, TrackId, TrackLines},
     user::{PublicUser, UserProfile},
@@ -113,6 +113,7 @@ impl AppState {
             library: Arc::clone(&library),
             show_track_cover: config.show_track_cover,
             nav: Nav::Home,
+            unplayable: HashSet::new(),
         });
         let playback = Playback {
             state: PlaybackState::Stopped,
@@ -260,6 +261,10 @@ impl AppState {
         self.added_queue.displayed_queue.push_back(queue_entry);
     }
 
+    pub fn mark_unplayable(&mut self, id: TrackId) {
+        self.common_ctx_mut().unplayable.insert(id);
+    }
+
     pub fn loading_playback(&mut self, item: Playable, origin: PlaybackOrigin) {
         self.common_ctx_mut().now_playing.take();
         self.playback.state = PlaybackState::Loading;
@@ -272,8 +277,42 @@ impl AppState {
     }
 
     pub fn start_playback(&mut self, item: Playable, origin: PlaybackOrigin, progress: Duration) {
+        self.config.last_track = item.track().map(|track| track.id);
+        self.config.last_episode = match &item {
+            Playable::Episode(episode) => Some(episode.as_ref().into()),
+            Playable::Track(_) => None,
+        };
         self.common_ctx_mut().now_playing.replace(item.clone());
         self.playback.state = PlaybackState::Playing;
+        self.playback.now_playing.replace(NowPlaying {
+            item,
+            origin,
+            progress,
+            library: Arc::clone(&self.library),
+        });
+    }
+
+    /// Show track or episode from the previous run as paused where it was left.
+    pub fn restore_playback(&mut self, item: Playable, progress: Duration) {
+        // Too close to the end to be worth resuming.
+        let progress = if progress + Duration::from_secs(5) < item.duration() {
+            progress
+        } else {
+            Duration::ZERO
+        };
+        let origin = match &item {
+            Playable::Track(track) => track
+                .album
+                .clone()
+                .map_or(PlaybackOrigin::Home, PlaybackOrigin::Album),
+            Playable::Episode(episode) => PlaybackOrigin::Show(episode.show.clone()),
+        };
+        self.playback.queue = Vector::unit(QueueEntry {
+            item: item.clone(),
+            origin: origin.clone(),
+        });
+        self.common_ctx_mut().now_playing.replace(item.clone());
+        self.playback.state = PlaybackState::Paused;
         self.playback.now_playing.replace(NowPlaying {
             item,
             origin,
@@ -567,9 +606,21 @@ pub struct CommonCtx {
     pub library: Arc<Library>,
     pub show_track_cover: bool,
     pub nav: Nav,
+    pub unplayable: HashSet<TrackId>,
 }
 
 impl CommonCtx {
+    pub fn is_unplayable_track(&self, track: &Track) -> bool {
+        track.is_unavailable() || self.unplayable.contains(&track.id)
+    }
+
+    pub fn is_unplayable(&self, item: &Playable) -> bool {
+        match item {
+            Playable::Track(track) => self.is_unplayable_track(track),
+            Playable::Episode(_) => false,
+        }
+    }
+
     pub fn is_playing(&self, item: &Playable) -> bool {
         matches!(&self.now_playing, Some(i) if i.same(item))
     }
