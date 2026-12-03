@@ -49,6 +49,24 @@ impl Queue {
         self.user_items.push(item);
     }
 
+    /// Append items to the end of the queue, keeping the current position.
+    pub fn extend(&mut self, items: Vec<PlaybackItem>) {
+        let start = self.items.len();
+        self.items.extend(items);
+        self.positions.extend(start..self.items.len());
+    }
+
+    /// Whether anything is left to play after the current item.
+    pub fn has_following(&self) -> bool {
+        match self.behavior {
+            QueueBehavior::Sequential | QueueBehavior::Random => {
+                self.position + 1 < self.positions.len()
+                    || self.user_items.len() > self.user_items_position
+            }
+            QueueBehavior::LoopTrack | QueueBehavior::LoopAll => !self.items.is_empty(),
+        }
+    }
+
     fn handle_added_queue(&mut self) {
         if self.user_items.len() > self.user_items_position {
             self.items.insert(
@@ -145,5 +163,57 @@ impl Queue {
             QueueBehavior::LoopTrack => self.position,
             QueueBehavior::LoopAll => (self.position + 1) % self.items.len(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        audio::normalize::NormalizationLevel,
+        item_id::{ItemId, ItemIdType},
+    };
+
+    fn item(id: u128) -> PlaybackItem {
+        PlaybackItem {
+            item_id: ItemId::new(id, ItemIdType::Track),
+            norm_level: NormalizationLevel::Track,
+        }
+    }
+
+    #[test]
+    fn has_following_until_the_last_item() {
+        let mut queue = Queue::new();
+        queue.fill(vec![item(1), item(2)], 0);
+        assert!(queue.has_following());
+        queue.skip_to_following();
+        assert!(!queue.has_following());
+    }
+
+    #[test]
+    fn user_items_and_looping_count_as_following() {
+        let mut queue = Queue::new();
+        queue.fill(vec![item(1)], 0);
+        assert!(!queue.has_following());
+        queue.add(item(2));
+        assert!(queue.has_following());
+
+        let mut queue = Queue::new();
+        queue.fill(vec![item(1)], 0);
+        queue.set_behaviour(QueueBehavior::LoopAll);
+        assert!(queue.has_following());
+    }
+
+    #[test]
+    fn extend_continues_after_the_last_item() {
+        let mut queue = Queue::new();
+        queue.fill(vec![item(1), item(2)], 1);
+        queue.extend(vec![item(3), item(4)]);
+        assert!(queue.has_following());
+        queue.skip_to_following();
+        assert_eq!(queue.get_current(), Some(&item(3)));
+        queue.skip_to_following();
+        assert_eq!(queue.get_current(), Some(&item(4)));
+        assert!(!queue.has_following());
     }
 }
