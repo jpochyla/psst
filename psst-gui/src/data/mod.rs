@@ -8,7 +8,7 @@ mod nav;
 mod playback;
 mod playlist;
 mod promise;
-mod recommend;
+mod radio;
 mod search;
 mod show;
 mod slider_scroll_scale;
@@ -50,16 +50,13 @@ pub use crate::data::{
         PlaylistTracks,
     },
     promise::{Promise, PromiseState},
-    recommend::{
-        Range, Recommend, Recommendations, RecommendationsKnobs, RecommendationsParams,
-        RecommendationsRequest, Toggled,
-    },
+    radio::SongRadio,
     search::{Search, SearchResults, SearchTopic},
     show::{Episode, LastEpisode, Show, ShowDetail, ShowEpisodes, ShowLink},
     slider_scroll_scale::SliderScrollScale,
     track::{AudioAnalysis, Track, TrackId, TrackLines},
     user::{PublicUser, UserProfile},
-    utils::{Cached, Float64, Image, Page},
+    utils::{Cached, Image, Page},
 };
 use crate::ui::credits::TrackCredits;
 
@@ -75,7 +72,7 @@ pub struct AppState {
     pub preferences: Preferences,
     pub playback: Playback,
     pub search: Search,
-    pub recommend: Recommend,
+    pub song_radio: Promise<SongRadio, TrackId>,
     pub album_detail: AlbumDetail,
     pub artist_detail: ArtistDetail,
     pub playlist_detail: PlaylistDetail,
@@ -131,10 +128,7 @@ impl AppState {
                 topic: None,
                 results: Promise::Empty,
             },
-            recommend: Recommend {
-                knobs: Default::default(),
-                results: Promise::Empty,
-            },
+            song_radio: Promise::Empty,
             home_detail: HomeDetail {
                 made_for_you: Promise::Empty,
                 user_top_mixes: Promise::Empty,

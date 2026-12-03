@@ -1,7 +1,7 @@
 use crate::{
     cmd,
     data::{AppState, Nav, SpotifyUrl},
-    ui::{album, artist, library, lyrics, playlist, recommend, search, show},
+    ui::{album, artist, library, lyrics, playlist, radio, search, show},
 };
 use druid::widget::{prelude::*, Controller};
 use druid::{commands, Code, Command, HotKey, InternalLifeCycle, KeyEvent, SysMods, WindowId};
@@ -91,9 +91,9 @@ impl NavController {
                     ctx.submit_command(show::LOAD_DETAIL.with(link.to_owned()));
                 }
             }
-            Nav::Recommendations(request) => {
-                if !data.recommend.results.contains(request) {
-                    ctx.submit_command(recommend::LOAD_RESULTS.with(request.clone()));
+            Nav::SongRadio(seed) => {
+                if !data.song_radio.contains(seed) {
+                    ctx.submit_command(radio::LOAD_RESULTS.with(*seed));
                 }
             }
         }

@@ -13,7 +13,7 @@ use crate::{
     cmd,
     data::{
         CommonCtx, FindQuery, MatchFindQuery, Playable, PlaybackOrigin,
-        PlaybackPayload, PlaylistTracks, Recommendations, SavedTracks, SearchResults, ShowEpisodes,
+        PlaybackPayload, PlaylistTracks, SavedTracks, SearchResults, ShowEpisodes, SongRadio,
         Track, WithCtx,
     },
     ui::theme,
@@ -202,9 +202,9 @@ impl PlayableIter for SearchResults {
     }
 }
 
-impl PlayableIter for Recommendations {
+impl PlayableIter for SongRadio {
     fn origin(&self) -> PlaybackOrigin {
-        PlaybackOrigin::Recommendations(self.request.clone())
+        PlaybackOrigin::SongRadio(self.seed)
     }
 
     fn for_each(&self, mut cb: impl FnMut(Playable, usize)) {

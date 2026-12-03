@@ -40,9 +40,8 @@ use crate::{
     data::{
         self, utils::sanitize_html_string, Album, AlbumLink, AlbumType, Artist, ArtistAlbums,
         ArtistInfo, ArtistLink, ArtistOverview, ArtistStats, Cached, DatePrecision, Episode, Image,
-        MixedView, Nav, Page, Playlist, PublicUser, Range, Recommendations, RecommendationsRequest,
-        SearchResults, SearchTopic, Show, ShowLink, SpotifyUrl, Track, TrackId, TrackLines,
-        UserProfile,
+        MixedView, Nav, Page, Playlist, PublicUser, SearchResults, SearchTopic, Show, ShowLink,
+        SongRadio, SpotifyUrl, Track, TrackId, TrackLines, UserProfile,
     },
     error::Error,
     ui::credits::TrackCredits,
@@ -1989,63 +1988,67 @@ impl WebApi {
     }
 }
 
-/// Recommendation endpoints.
+/// Song Radio.
 impl WebApi {
-    // https://developer.spotify.com/documentation/web-api/reference/get-recommendations
-    pub fn get_recommendations(
-        &self,
-        data: Arc<RecommendationsRequest>,
-    ) -> Result<Recommendations, Error> {
-        let seed_artists = data.seed_artists.iter().map(|link| &link.id).join(", ");
-        let seed_tracks = data
-            .seed_tracks
-            .iter()
-            .map(|track| track.0.to_base62())
-            .join(", ");
-
-        let mut request = RequestBuilder::new("v1/recommendations", Method::Get, None)
-            .query("market", "from_token")
-            .query("limit", "100")
-            .query("seed_artists", &seed_artists)
-            .query("seed_tracks", &seed_tracks);
-
-        fn add_range_param(
-            req: RequestBuilder,
-            r: Range<impl ToString>,
-            s: &str,
-        ) -> RequestBuilder {
-            let mut req = req;
-            if let Some(v) = r.min {
-                req = req.query(format!("min_{s}"), v.to_string());
-            }
-            if let Some(v) = r.max {
-                req = req.query(format!("max_{s}"), v.to_string());
-            }
-            if let Some(v) = r.target {
-                req = req.query(format!("target_{s}"), v.to_string());
-            }
-            req
+    /// Build a "Song Radio" station from a single seed track.
+    ///
+    /// Spotify's web player powers "Go to song radio" with the internal
+    /// `inspiredby-mix` service on `spclient`, which turns a seed URI into a
+    /// generated playlist.
+    pub fn song_radio(&self, seed: TrackId) -> Result<SongRadio, Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct SeedToPlaylist {
+            #[serde(default)]
+            media_items: Vec<MediaItem>,
         }
 
-        request = add_range_param(request, data.params.duration_ms, "duration_ms");
-        request = add_range_param(request, data.params.popularity, "popularity");
-        request = add_range_param(request, data.params.key, "key");
-        request = add_range_param(request, data.params.mode, "mode");
-        request = add_range_param(request, data.params.tempo, "tempo");
-        request = add_range_param(request, data.params.time_signature, "time_signature");
-        request = add_range_param(request, data.params.acousticness, "acousticness");
-        request = add_range_param(request, data.params.danceability, "danceability");
-        request = add_range_param(request, data.params.energy, "energy");
-        request = add_range_param(request, data.params.instrumentalness, "instrumentalness");
-        request = add_range_param(request, data.params.liveness, "liveness");
-        request = add_range_param(request, data.params.loudness, "loudness");
-        request = add_range_param(request, data.params.speechiness, "speechiness");
-        request = add_range_param(request, data.params.valence, "valence");
+        #[derive(Deserialize)]
+        struct MediaItem {
+            uri: String,
+        }
 
-        let mut result: Recommendations = self.load(&request)?;
-        result.request = data;
-        Ok(result)
+        let seed_id = seed.0.to_base62();
+        let request = RequestBuilder::new(
+            format!("inspiredby-mix/v2/seed_to_playlist/spotify:track:{seed_id}"),
+            Method::Get,
+            None,
+        )
+        .set_base_uri("spclient.wg.spotify.com")
+        .query("response-format", "json")
+        .header("app-platform", "WebPlayer")
+        // `inspiredby-mix` rejects the Web API OAuth token (403); it needs the
+        // first-party Login5 bearer + client-token, same as api-partner.
+        .partner_auth();
+
+        let response: SeedToPlaylist = self.load(&request)?;
+
+        let playlist_id = response
+            .media_items
+            .iter()
+            .find_map(|item| item.uri.strip_prefix("spotify:playlist:"))
+            .ok_or_else(|| {
+                Error::WebApiError("song_radio: no playlist URI in response".to_string())
+            })?;
+
+        let tracks = self.get_playlist_tracks(playlist_id)?;
+        // let seed_features = self.get_audio_features(seed).ok();
+        Ok(SongRadio { seed, tracks })
     }
+
+    // /// Fetch the audio features (energy, valence, tempo, ...) of a track. Not
+    // /// currently used.
+    // pub fn get_audio_features(&self, id: TrackId) -> Result<AudioFeatures, Error> {
+    //     let request = RequestBuilder::new(
+    //         format!("audio-attributes/v1/audio-features/{}", id.0.to_base62()),
+    //         Method::Get,
+    //         None,
+    //     )
+    //     .set_base_uri("spclient.wg.spotify.com")
+    //     .query("format", "json")
+    //     .partner_auth();
+    //     self.load(&request)
+    // }
 }
 
 /// Image endpoints.
