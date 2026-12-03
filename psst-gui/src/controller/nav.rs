@@ -4,15 +4,12 @@ use crate::{
     ui::{album, artist, library, lyrics, playlist, recommend, search, show},
 };
 use druid::widget::{prelude::*, Controller};
-use druid::{
-    commands, Code, Command, HotKey, InternalLifeCycle, KeyEvent, SysMods, WindowId,
-};
+use druid::{commands, Code, Command, HotKey, InternalLifeCycle, KeyEvent, SysMods, WindowId};
 
 pub struct NavController;
 
-/// The shortcuts of the main menu in `ui::menu`.  Only macOS gets that menu,
-/// so on the other platforms its hotkeys would not exist; they are matched
-/// here instead.  Keep the two in sync.
+/// The shortcuts of the macOS-only main menu, matched here for the other
+/// platforms.  Keep the two in sync.
 fn menu_shortcut(key: &KeyEvent, window: WindowId) -> Option<Command> {
     if cfg!(target_os = "macos") {
         return None;
@@ -189,12 +186,9 @@ where
             );
         }
         if let LifeCycle::Internal(InternalLifeCycle::RouteFocusChanged { new: None, .. }) = event {
-            // Druid has no "ambient focus", and without a focused widget it
-            // drops key events before they reach anyone, shortcuts included.
-            // So when a text box gives the focus up, hand it to the playback
-            // bar.  This has to be caught here at the root: a focus change is
-            // only routed towards the widgets involved, so the playback bar
-            // does not get to see one that happens elsewhere.
+            // Without a focused widget, druid drops key events, shortcuts
+            // included.  So when a text box gives the focus up, hand it to the
+            // playback bar, which cannot see focus changes elsewhere itself.
             ctx.submit_command(cmd::SET_FOCUS.to(cmd::WIDGET_PLAYBACK));
         }
         child.lifecycle(ctx, event, data, env)

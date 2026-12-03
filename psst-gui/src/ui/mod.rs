@@ -332,12 +332,8 @@ fn alert_widget() -> impl Widget<AppState> {
     .controller(AlertCleanupController)
 }
 
-/// The find bar of the current page.
-///
-/// It lives above the pages rather than inside them, because `ViewDispatcher`
-/// keeps every visited page alive: with a bar per page, the hidden ones would
-/// answer the find shortcut too, and could take the keyboard focus with them.
-/// `ViewSwitcher` drops the previous bar, so there is only ever one.
+/// The find bar of the current page.  It lives above the pages, since a bar
+/// inside each page would also answer the find shortcut while hidden.
 fn finder_widget() -> impl Widget<AppState> {
     ViewSwitcher::new(
         |state: &AppState, _| state.nav.route(),
