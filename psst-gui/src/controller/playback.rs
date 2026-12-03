@@ -74,6 +74,22 @@ fn init_scrobbler_instance(data: &AppState) -> Option<Scrobbler> {
     None
 }
 
+/// Find the entry for an item the player has just started.  An item taken from
+/// the user queue leaves the queue view at this point, which keeps the view in
+/// step with the player.  Starting the same track from anywhere else does not
+/// touch the view.
+fn started_entry(data: &mut AppState, item: ItemId, from_user_queue: bool) -> Option<QueueEntry> {
+    let queue_view = &mut data.added_queue.displayed_queue;
+    if from_user_queue
+        && queue_view
+            .front()
+            .is_some_and(|queued| queued.item.id() == item)
+    {
+        return queue_view.pop_front();
+    }
+    data.queued_entry(item, from_user_queue)
+}
+
 impl PlaybackController {
     pub fn new() -> Self {
         Self {
@@ -494,7 +510,7 @@ where
                 let (item, from_user_queue) = cmd.get_unchecked(cmd::PLAYBACK_LOADING);
                 self.restored = false;
 
-                if let Some(queued) = data.queued_entry(*item, *from_user_queue) {
+                if let Some(queued) = started_entry(data, *item, *from_user_queue) {
                     data.loading_playback(queued.item, queued.origin);
                     self.update_media_control_playback(&data.playback);
                     self.update_media_control_metadata(&data.playback);
@@ -506,27 +522,18 @@ where
             Event::Command(cmd) if cmd.is(cmd::PLAYBACK_PLAYING) => {
                 let (item, progress, from_user_queue) = cmd.get_unchecked(cmd::PLAYBACK_PLAYING);
 
-                // Look the entry up before it leaves the queue view.  If it was
-                // removed from the view while loading, we still know it from then.
-                let queued = data.queued_entry(*item, *from_user_queue).or_else(|| {
-                    let loading = data.playback.now_playing.as_ref()?;
-                    (loading.item.id() == *item).then(|| QueueEntry {
-                        item: loading.item.clone(),
-                        origin: loading.origin.clone(),
-                    })
-                });
-
-                // A track that was played from the user queue leaves the queue view.
-                // Playing the same track from anywhere else does not touch it.
-                if *from_user_queue
-                    && data
-                        .added_queue
-                        .displayed_queue
-                        .front()
-                        .is_some_and(|queued| queued.item.id() == *item)
-                {
-                    data.added_queue.displayed_queue.pop_front();
-                }
+                // Usually the item was announced as loading, and the entry is
+                // known from then.  A preloaded item starts playing right away.
+                let loading = match (&data.playback.state, &data.playback.now_playing) {
+                    (PlaybackState::Loading, Some(loading)) if loading.item.id() == *item => {
+                        Some(QueueEntry {
+                            item: loading.item.clone(),
+                            origin: loading.origin.clone(),
+                        })
+                    }
+                    _ => None,
+                };
+                let queued = loading.or_else(|| started_entry(data, *item, *from_user_queue));
 
                 // The player always starts at the beginning, so a restored
                 // item is moved to where it was left once it plays.
