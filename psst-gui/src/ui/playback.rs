@@ -116,7 +116,7 @@ fn playing_item_widget() -> impl Widget<NowPlaying> {
                     .with_spacer(2.0)
                     .with_child(origin)
                     .on_click(|ctx, now_playing, _| {
-                        if now_playing.origin.to_string() != PlaybackOrigin::Queue.to_string() {
+                        if !matches!(now_playing.origin, PlaybackOrigin::Queue) {
                             ctx.submit_command(cmd::NAVIGATE.with(now_playing.origin.to_nav()));
                         }
                     })

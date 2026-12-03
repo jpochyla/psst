@@ -36,7 +36,7 @@ impl Queue {
             playing_from_user_items: false,
         }
     }
-    
+
     pub fn clear(&mut self) {
         self.items.clear();
         self.positions.clear();
@@ -56,7 +56,7 @@ impl Queue {
         self.playing_from_user_items = false;
         self.compute_positions();
     }
-    
+
     /// Drop the first `index` user items, so the one at `index` plays next.
     pub fn skip_to_place_in_queue(&mut self, index: usize) {
         self.user_items.drain(..index.min(self.user_items.len()));
@@ -98,10 +98,10 @@ impl Queue {
             self.positions
                 .insert(self.position + 1, self.positions.len());
 
-            self.added_items_in_main_queue.push((self.positions.len(), self.position + 1));
+            self.added_items_in_main_queue
+                .push((self.positions.len(), self.position + 1));
             self.playing_from_user_items = true;
-        }
-        else {
+        } else {
             self.playing_from_user_items = false;
         }
     }

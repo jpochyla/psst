@@ -661,8 +661,7 @@ where
                     Ordering::Greater => {
                         if data.playback.queue.is_empty()
                             || (data.playback.queue.len() <= 1
-                                && data.playback.queue[0].origin.to_string()
-                                    == PlaybackOrigin::Queue.to_string())
+                                && matches!(data.playback.queue[0].origin, PlaybackOrigin::Queue))
                         {
                             data.playback.queue.clear();
                             data.playback
@@ -684,8 +683,7 @@ where
                     Ordering::Equal => {
                         if data.playback.queue.is_empty()
                             || (data.playback.queue.len() <= 1
-                                && data.playback.queue[0].origin.to_string()
-                                    == PlaybackOrigin::Queue.to_string())
+                                && matches!(data.playback.queue[0].origin, PlaybackOrigin::Queue))
                         {
                             data.playback.queue.clear();
                             data.playback
