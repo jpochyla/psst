@@ -13,8 +13,8 @@ use crate::{
     cmd::{self, ADD_TO_QUEUE, SHOW_ARTWORK, TOGGLE_LYRICS},
     controller::PlaybackController,
     data::{
-        AppState, AudioAnalysis, Episode, NowPlaying, Playable, PlayableMatcher, Playback,
-        PlaybackOrigin, PlaybackState, QueueBehavior, ShowLink, Track, TrackId,
+        AppState, AudioAnalysis, AutoplayRequest, Episode, NowPlaying, Playable, PlayableMatcher,
+        Playback, PlaybackOrigin, PlaybackState, QueueBehavior, ShowLink, Track, TrackId,
     },
     webapi::WebApi,
     widget::{
@@ -51,6 +51,15 @@ pub fn panel_widget() -> impl Widget<AppState> {
                 }
                 // Not worth an alert: the track may simply be gone.
                 Err(err) => log::warn!("failed to restore the last track: {err}"),
+            },
+        )
+        .on_command_async(
+            cmd::AUTOPLAY_FETCH,
+            |request: AutoplayRequest| WebApi::global().get_autoplay_tracks(&request),
+            |_, _, _| {},
+            |ctx, _, (_, result)| match result {
+                Ok(tracks) => ctx.submit_command(cmd::AUTOPLAY_LOADED.with(tracks)),
+                Err(err) => log::warn!("failed to load autoplay tracks: {err}"),
             },
         )
         .with_id(cmd::WIDGET_PLAYBACK)
@@ -193,6 +202,7 @@ fn playback_origin_icon(origin: &PlaybackOrigin) -> &'static SvgIcon {
         PlaybackOrigin::Show { .. } => &icons::PODCAST,
         PlaybackOrigin::Search { .. } => &icons::SEARCH,
         PlaybackOrigin::Recommendations { .. } => &icons::SEARCH,
+        PlaybackOrigin::Autoplay => &icons::SEARCH,
     }
 }
 
