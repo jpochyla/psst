@@ -92,9 +92,7 @@ pub struct AppState {
 
 #[derive(Clone, Data, Lens)]
 pub struct QueueFields {
-    pub queue: Vector<QueueEntry>,
     pub displayed_queue: Vector<QueueEntry>,
-    pub added_queue: Vector<QueueEntry>,
 }
 
 impl AppState {
@@ -134,9 +132,7 @@ impl AppState {
             },
             playback,
             added_queue: QueueFields {
-                queue: Vector::new(),
                 displayed_queue: Vector::new(),
-                added_queue: Vector::new(),
             },
             search: Search {
                 input: "".into(),
@@ -242,14 +238,13 @@ impl AppState {
                 .cloned()
         };
         if from_user_queue {
-            find(&self.added_queue.queue).or_else(|| find(&self.playback.queue))
+            find(&self.added_queue.displayed_queue).or_else(|| find(&self.playback.queue))
         } else {
-            find(&self.playback.queue).or_else(|| find(&self.added_queue.queue))
+            find(&self.playback.queue).or_else(|| find(&self.added_queue.displayed_queue))
         }
     }
 
     pub fn add_queued_entry(&mut self, queue_entry: QueueEntry) {
-        self.added_queue.queue.push_back(queue_entry.clone());
         self.added_queue.displayed_queue.push_back(queue_entry);
     }
 

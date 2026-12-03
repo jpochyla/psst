@@ -506,6 +506,16 @@ where
             Event::Command(cmd) if cmd.is(cmd::PLAYBACK_PLAYING) => {
                 let (item, progress, from_user_queue) = cmd.get_unchecked(cmd::PLAYBACK_PLAYING);
 
+                // Look the entry up before it leaves the queue view.  If it was
+                // removed from the view while loading, we still know it from then.
+                let queued = data.queued_entry(*item, *from_user_queue).or_else(|| {
+                    let loading = data.playback.now_playing.as_ref()?;
+                    (loading.item.id() == *item).then(|| QueueEntry {
+                        item: loading.item.clone(),
+                        origin: loading.origin.clone(),
+                    })
+                });
+
                 // A track that was played from the user queue leaves the queue view.
                 // Playing the same track from anywhere else does not touch it.
                 if *from_user_queue
@@ -532,7 +542,7 @@ where
                 self.has_scrobbled = false;
                 self.report_now_playing(&data.playback);
 
-                if let Some(queued) = data.queued_entry(*item, *from_user_queue) {
+                if let Some(queued) = queued {
                     data.start_playback(queued.item, queued.origin, progress);
                     self.update_media_control_playback(&data.playback);
                     self.update_media_control_metadata(&data.playback);
