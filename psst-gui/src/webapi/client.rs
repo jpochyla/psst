@@ -2036,10 +2036,8 @@ impl WebApi {
         Ok(SongRadio { seed, tracks })
     }
 
-    // Not surfaced in the UI yet, see `AudioFeatures` in `data/radio.rs`.
-    //
-    // /// Fetch the audio features (energy, valence, tempo, ...) of a track from
-    // /// the internal `audio-attributes` service on `spclient`.
+    // /// Fetch the audio features (energy, valence, tempo, ...) of a track. Not
+    // /// currently used.
     // pub fn get_audio_features(&self, id: TrackId) -> Result<AudioFeatures, Error> {
     //     let request = RequestBuilder::new(
     //         format!("audio-attributes/v1/audio-features/{}", id.0.to_base62()),

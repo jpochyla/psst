@@ -13,11 +13,7 @@ pub struct SongRadio {
     // pub seed_features: Option<AudioFeatures>,
 }
 
-// Audio features of the seed track, not surfaced in the UI yet.  To enable,
-// also re-export `AudioFeatures` in `data/mod.rs` and uncomment
-// `WebApi::get_audio_features`.
-//
-// /// Audio features of a single track.
+// /// Audio features of a single track. Not currently used.
 // #[derive(Clone, Debug, Data, Lens, serde::Deserialize)]
 // pub struct AudioFeatures {
 //     pub acousticness: f64,
