@@ -55,7 +55,7 @@ pub use crate::data::{
         RecommendationsRequest, Toggled,
     },
     search::{Search, SearchResults, SearchTopic},
-    show::{Episode, Show, ShowDetail, ShowEpisodes, ShowLink},
+    show::{Episode, LastEpisode, Show, ShowDetail, ShowEpisodes, ShowLink},
     slider_scroll_scale::SliderScrollScale,
     track::{AudioAnalysis, Track, TrackId, TrackLines},
     user::{PublicUser, UserProfile},
@@ -252,8 +252,42 @@ impl AppState {
     }
 
     pub fn start_playback(&mut self, item: Playable, origin: PlaybackOrigin, progress: Duration) {
+        self.config.last_track = item.track().map(|track| track.id);
+        self.config.last_episode = match &item {
+            Playable::Episode(episode) => Some(episode.as_ref().into()),
+            Playable::Track(_) => None,
+        };
         self.common_ctx_mut().now_playing.replace(item.clone());
         self.playback.state = PlaybackState::Playing;
+        self.playback.now_playing.replace(NowPlaying {
+            item,
+            origin,
+            progress,
+            library: Arc::clone(&self.library),
+        });
+    }
+
+    /// Show track or episode from the previous run as paused where it was left.
+    pub fn restore_playback(&mut self, item: Playable, progress: Duration) {
+        // Too close to the end to be worth resuming.
+        let progress = if progress + Duration::from_secs(5) < item.duration() {
+            progress
+        } else {
+            Duration::ZERO
+        };
+        let origin = match &item {
+            Playable::Track(track) => track
+                .album
+                .clone()
+                .map_or(PlaybackOrigin::Home, PlaybackOrigin::Album),
+            Playable::Episode(episode) => PlaybackOrigin::Show(episode.show.clone()),
+        };
+        self.playback.queue = Vector::unit(QueueEntry {
+            item: item.clone(),
+            origin: origin.clone(),
+        });
+        self.common_ctx_mut().now_playing.replace(item.clone());
+        self.playback.state = PlaybackState::Paused;
         self.playback.now_playing.replace(NowPlaying {
             item,
             origin,
