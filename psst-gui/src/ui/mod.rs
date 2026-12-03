@@ -332,8 +332,29 @@ fn alert_widget() -> impl Widget<AppState> {
     .controller(AlertCleanupController)
 }
 
+/// The find bar of the current page.  It lives above the pages, since a bar
+/// inside each page would also answer the find shortcut while hidden.
+fn finder_widget() -> impl Widget<AppState> {
+    ViewSwitcher::new(
+        |state: &AppState, _| state.nav.route(),
+        |route: &Route, _, _| match route {
+            Route::SavedTracks => {
+                find::finder_widget(cmd::FIND_IN_SAVED_TRACKS, "Find in Saved Tracks...")
+                    .lens(AppState::finder)
+                    .boxed()
+            }
+            Route::PlaylistDetail => {
+                find::finder_widget(cmd::FIND_IN_PLAYLIST, "Find in Playlist...")
+                    .lens(AppState::finder)
+                    .boxed()
+            }
+            _ => Empty.boxed(),
+        },
+    )
+}
+
 fn route_widget() -> impl Widget<AppState> {
-    ViewDispatcher::new(
+    let routes = ViewDispatcher::new(
         |state: &AppState, _| state.nav.route(),
         |route: &Route, _, _| match route {
             Route::Home => Scroll::new(home::home_widget().padding(theme::grid(1.0)))
@@ -342,17 +363,11 @@ fn route_widget() -> impl Widget<AppState> {
             Route::Lyrics => Scroll::new(lyrics::lyrics_widget().padding(theme::grid(1.0)))
                 .vertical()
                 .boxed(),
-            Route::SavedTracks => Flex::column()
-                .with_child(
-                    find::finder_widget(cmd::FIND_IN_SAVED_TRACKS, "Find in Saved Tracks...")
-                        .lens(AppState::finder),
-                )
-                .with_flex_child(
-                    Scroll::new(library::saved_tracks_widget().padding(theme::grid(1.0)))
-                        .vertical(),
-                    1.0,
-                )
-                .boxed(),
+            Route::SavedTracks => {
+                Scroll::new(library::saved_tracks_widget().padding(theme::grid(1.0)))
+                    .vertical()
+                    .boxed()
+            }
             Route::SavedAlbums => {
                 Scroll::new(library::saved_albums_widget().padding(theme::grid(1.0)))
                     .vertical()
@@ -368,16 +383,11 @@ fn route_widget() -> impl Widget<AppState> {
             Route::ArtistDetail => Scroll::new(artist::detail_widget().padding(theme::grid(1.0)))
                 .vertical()
                 .boxed(),
-            Route::PlaylistDetail => Flex::column()
-                .with_child(
-                    find::finder_widget(cmd::FIND_IN_PLAYLIST, "Find in Playlist...")
-                        .lens(AppState::finder),
-                )
-                .with_flex_child(
-                    Scroll::new(playlist::detail_widget().padding(theme::grid(1.0))).vertical(),
-                    1.0,
-                )
-                .boxed(),
+            Route::PlaylistDetail => {
+                Scroll::new(playlist::detail_widget().padding(theme::grid(1.0)))
+                    .vertical()
+                    .boxed()
+            }
             Route::ShowDetail => Scroll::new(show::detail_widget().padding(theme::grid(1.0)))
                 .vertical()
                 .boxed(),
@@ -388,7 +398,11 @@ fn route_widget() -> impl Widget<AppState> {
             }
         },
     )
-    .expand()
+    .expand();
+
+    Flex::column()
+        .with_child(finder_widget())
+        .with_flex_child(routes, 1.0)
 }
 
 fn sidebar_menu_widget() -> impl Widget<AppState> {

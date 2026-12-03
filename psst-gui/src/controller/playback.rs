@@ -8,7 +8,7 @@ use crossbeam_channel::Sender;
 use druid::{
     im::Vector,
     widget::{prelude::*, Controller},
-    Code, ExtEventSink, InternalLifeCycle, KbKey, WindowHandle,
+    Code, ExtEventSink, KbKey, WindowHandle,
 };
 use psst_core::{
     audio::{normalize::NormalizationLevel, output::DefaultAudioOutput},
@@ -661,36 +661,28 @@ where
         data: &AppState,
         env: &Env,
     ) {
-        match event {
-            LifeCycle::WidgetAdded => {
-                self.open_audio_output_and_start_threads(
-                    data.session.clone(),
-                    data.config.playback(),
-                    ctx.get_external_handle(),
-                    ctx.widget_id(),
-                    ctx.window(),
-                );
+        if let LifeCycle::WidgetAdded = event {
+            self.open_audio_output_and_start_threads(
+                data.session.clone(),
+                data.config.playback(),
+                ctx.get_external_handle(),
+                ctx.widget_id(),
+                ctx.window(),
+            );
 
-                // Initialize values loaded from the config.
-                self.set_volume(data.playback.volume);
-                self.set_queue_behavior(data.playback.queue_behavior);
+            // Initialize values loaded from the config.
+            self.set_volume(data.playback.volume);
+            self.set_queue_behavior(data.playback.queue_behavior);
 
-                if let Some(track_id) = data.config.last_track {
-                    ctx.submit_command(cmd::RESTORE_LAST_TRACK.with(track_id));
-                } else if let Some(episode) = data.config.last_episode.clone() {
-                    let item = Playable::Episode(Arc::new(episode.into()));
-                    ctx.submit_command(cmd::PLAYBACK_RESTORED.with(item));
-                }
-
-                // Request focus so we can receive keyboard events.
-                ctx.submit_command(cmd::SET_FOCUS.to(ctx.widget_id()));
+            if let Some(track_id) = data.config.last_track {
+                ctx.submit_command(cmd::RESTORE_LAST_TRACK.with(track_id));
+            } else if let Some(episode) = data.config.last_episode.clone() {
+                let item = Playable::Episode(Arc::new(episode.into()));
+                ctx.submit_command(cmd::PLAYBACK_RESTORED.with(item));
             }
-            LifeCycle::Internal(InternalLifeCycle::RouteFocusChanged { new: None, .. }) => {
-                // Druid doesn't have any "ambient focus" concept, so we catch the situation
-                // when the focus is being lost and sign up to get focused ourselves.
-                ctx.submit_command(cmd::SET_FOCUS.to(ctx.widget_id()));
-            }
-            _ => {}
+
+            // Request focus so we can receive keyboard events.
+            ctx.submit_command(cmd::SET_FOCUS.to(ctx.widget_id()));
         }
         if self.startup {
             self.startup = false;

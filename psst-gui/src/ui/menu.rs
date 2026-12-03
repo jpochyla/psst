@@ -5,6 +5,8 @@ use crate::{
     data::{AppState, Nav},
 };
 
+// This menu is only attached on macOS.  Its hotkeys are repeated for the other
+// platforms in `controller::nav::menu_shortcut`.
 pub fn main_menu(_window: Option<WindowId>, _data: &AppState, _env: &Env) -> Menu<AppState> {
     if cfg!(target_os = "macos") {
         Menu::empty().entry(mac_app_menu())
