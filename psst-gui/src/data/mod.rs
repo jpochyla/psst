@@ -586,7 +586,6 @@ pub struct CommonCtx {
     pub library: Arc<Library>,
     pub show_track_cover: bool,
     pub nav: Nav,
-    /// Tracks that turned out to have no audio file when we tried to load them.
     pub unplayable: HashSet<TrackId>,
 }
 

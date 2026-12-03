@@ -163,8 +163,7 @@ impl PlaybackController {
                     item,
                     result: Err(err),
                 } => {
-                    // The track exists, but has no audio file we could play.  Unlike a
-                    // network error, retrying will not help, so remember it.
+                    // No audio file, retrying will not help.
                     if matches!(err, Error::MediaFileNotFound) {
                         event_sink
                             .submit_command(cmd::PLAYBACK_UNPLAYABLE, item.item_id, widget_id)

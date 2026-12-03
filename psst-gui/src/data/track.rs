@@ -32,8 +32,6 @@ pub struct Track {
 }
 
 impl Track {
-    /// Spotify reports that this track cannot be played in the user's market.
-    /// Local files carry `is_playable: false` as well, but those we play from disk.
     pub fn is_unavailable(&self) -> bool {
         self.is_playable == Some(false) && self.local_path.is_none()
     }
