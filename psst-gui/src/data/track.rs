@@ -103,7 +103,7 @@ impl TryFrom<String> for TrackId {
     type Error = &'static str;
 
     fn try_from(value: String) -> Result<Self, Self::Error> {
-        ItemId::from_base62(&value, ItemIdType::Track, false)
+        ItemId::from_base62(&value, ItemIdType::Track)
             .ok_or("Invalid ID")
             .map(Self)
     }
