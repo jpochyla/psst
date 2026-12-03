@@ -197,6 +197,15 @@ pub fn playable_widget(track: &Track, display: Display) -> impl Widget<PlayRow<A
             })
         })
         .rounded(theme::BUTTON_BORDER_RADIUS)
+        .env_scope(|env, row: &PlayRow<Arc<Track>>| {
+            // Grey out tracks that cannot be played.
+            if row.ctx.is_unplayable_track(&row.item) {
+                let disabled = env.get(theme::GREY_400);
+                env.set(theme::TEXT_COLOR, disabled);
+                env.set(theme::PLACEHOLDER_COLOR, disabled);
+                env.set(theme::ICON_COLOR, disabled);
+            }
+        })
         .context_menu(track_row_menu)
 }
 
