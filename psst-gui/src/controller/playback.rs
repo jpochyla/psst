@@ -123,15 +123,30 @@ impl PlaybackController {
         for event in player.receiver() {
             // Forward events that affect the UI state to the UI thread.
             match &event {
-                PlayerEvent::Loading { item } => {
+                PlayerEvent::Loading {
+                    item,
+                    from_user_queue,
+                } => {
                     event_sink
-                        .submit_command(cmd::PLAYBACK_LOADING, item.item_id, widget_id)
+                        .submit_command(
+                            cmd::PLAYBACK_LOADING,
+                            (item.item_id, *from_user_queue),
+                            widget_id,
+                        )
                         .unwrap();
                 }
-                PlayerEvent::Playing { path, position } => {
+                PlayerEvent::Playing {
+                    path,
+                    position,
+                    from_user_queue,
+                } => {
                     let progress = position.to_owned();
                     event_sink
-                        .submit_command(cmd::PLAYBACK_PLAYING, (path.item_id, progress), widget_id)
+                        .submit_command(
+                            cmd::PLAYBACK_PLAYING,
+                            (path.item_id, progress, *from_user_queue),
+                            widget_id,
+                        )
                         .unwrap();
                 }
                 PlayerEvent::Pausing { .. } => {
@@ -476,10 +491,10 @@ where
                 ctx.request_focus();
             }
             Event::Command(cmd) if cmd.is(cmd::PLAYBACK_LOADING) => {
-                let item = cmd.get_unchecked(cmd::PLAYBACK_LOADING);
+                let (item, from_user_queue) = cmd.get_unchecked(cmd::PLAYBACK_LOADING);
                 self.restored = false;
 
-                if let Some(queued) = data.queued_entry(*item) {
+                if let Some(queued) = data.queued_entry(*item, *from_user_queue) {
                     data.loading_playback(queued.item, queued.origin);
                     self.update_media_control_playback(&data.playback);
                     self.update_media_control_metadata(&data.playback);
@@ -489,16 +504,18 @@ where
                 ctx.set_handled();
             }
             Event::Command(cmd) if cmd.is(cmd::PLAYBACK_PLAYING) => {
-                let (item, progress) = cmd.get_unchecked(cmd::PLAYBACK_PLAYING);
+                let (item, progress, from_user_queue) = cmd.get_unchecked(cmd::PLAYBACK_PLAYING);
 
-                // TODO: this falsely removes the song if you click on a song from the playlist that is also in the queue, not sure how to solve this?
-                if !data.added_queue.displayed_queue.is_empty()
-                    && data.playback.now_playing.as_mut().is_some_and(|np| {
-                        np.origin.to_string() == PlaybackOrigin::Queue.to_string()
-                            && np.item.id() == data.added_queue.displayed_queue[0].item.id()
-                    })
+                // A track that was played from the user queue leaves the queue view.
+                // Playing the same track from anywhere else does not touch it.
+                if *from_user_queue
+                    && data
+                        .added_queue
+                        .displayed_queue
+                        .front()
+                        .is_some_and(|queued| queued.item.id() == *item)
                 {
-                    data.added_queue.displayed_queue.remove(0);
+                    data.added_queue.displayed_queue.pop_front();
                 }
 
                 // The player always starts at the beginning, so a restored
@@ -515,7 +532,7 @@ where
                 self.has_scrobbled = false;
                 self.report_now_playing(&data.playback);
 
-                if let Some(queued) = data.queued_entry(*item) {
+                if let Some(queued) = data.queued_entry(*item, *from_user_queue) {
                     data.start_playback(queued.item, queued.origin, progress);
                     self.update_media_control_playback(&data.playback);
                     self.update_media_control_metadata(&data.playback);
@@ -651,8 +668,10 @@ where
                             data.playback
                                 .queue
                                 .push_back(data.added_queue.displayed_queue[track_pos].clone());
+                            // The clicked entry starts playing right away, so it
+                            // leaves the queue view together with those before it.
                             data.added_queue.displayed_queue =
-                                data.added_queue.displayed_queue.split_off(track_pos);
+                                data.added_queue.displayed_queue.split_off(track_pos + 1);
                             self.skip_to_place_in_queue(&(track_pos + 1));
                             self.play(&data.playback.queue, track_pos);
                         } else if data.playback.now_playing.is_some() {

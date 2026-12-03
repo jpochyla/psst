@@ -93,7 +93,6 @@ pub struct AppState {
 #[derive(Clone, Data, Lens)]
 pub struct QueueFields {
     pub queue: Vector<QueueEntry>,
-    // TODO: This is a problem, due to added_queue never changing, the origin of a song, if also once added to the queue, will always be the queue.
     pub displayed_queue: Vector<QueueEntry>,
     pub added_queue: Vector<QueueEntry>,
 }
@@ -232,25 +231,20 @@ impl AppState {
 }
 
 impl AppState {
-    pub fn queued_entry(&self, item_id: ItemId) -> Option<QueueEntry> {
-        if let Some(queued) = self
-            .added_queue
-            .queue
-            .iter()
-            .find(|queued| queued.item.id() == item_id)
-            .cloned()
-        {
-            Some(queued)
-        } else if let Some(queued) = self
-            .playback
-            .queue
-            .iter()
-            .find(|queued| queued.item.id() == item_id)
-            .cloned()
-        {
-            return Some(queued);
+    /// Find the entry for an item the player has started.  `from_user_queue`
+    /// comes from the player and says which of the two queues it was taken
+    /// from; a track can be in both, with different origins.
+    pub fn queued_entry(&self, item_id: ItemId, from_user_queue: bool) -> Option<QueueEntry> {
+        let find = |queue: &Vector<QueueEntry>| {
+            queue
+                .iter()
+                .find(|queued| queued.item.id() == item_id)
+                .cloned()
+        };
+        if from_user_queue {
+            find(&self.added_queue.queue).or_else(|| find(&self.playback.queue))
         } else {
-            None
+            find(&self.playback.queue).or_else(|| find(&self.added_queue.queue))
         }
     }
 

@@ -261,7 +261,12 @@ impl Player {
             }
         };
 
-        self.sender.send(PlayerEvent::Loading { item }).unwrap();
+        self.sender
+            .send(PlayerEvent::Loading {
+                item,
+                from_user_queue: self.queue.is_playing_user_item(),
+            })
+            .unwrap();
         self.state = PlayerState::Loading {
             item,
             _loading_handle: loading_handle,
@@ -302,7 +307,11 @@ impl Player {
         self.playback_mgr.play(loaded_item);
         self.state = PlayerState::Playing { path, position };
         self.sender
-            .send(PlayerEvent::Playing { path, position })
+            .send(PlayerEvent::Playing {
+                path,
+                position,
+                from_user_queue: self.queue.is_playing_user_item(),
+            })
             .unwrap();
     }
 
@@ -451,6 +460,8 @@ pub enum PlayerEvent {
     /// Track has started loading.  `Loaded` follows.
     Loading {
         item: PlaybackItem,
+        /// The item comes from the user's "add to queue" list.
+        from_user_queue: bool,
     },
     /// Track loading either succeeded or failed.  `Playing` follows in case of
     /// success.
@@ -468,6 +479,8 @@ pub enum PlayerEvent {
     Playing {
         path: MediaPath,
         position: Duration,
+        /// The item comes from the user's "add to queue" list.
+        from_user_queue: bool,
     },
     /// Player is in a paused state.  `Resuming` might follow.
     Pausing {

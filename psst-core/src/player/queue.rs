@@ -40,6 +40,7 @@ impl Queue {
         self.items.clear();
         self.positions.clear();
         self.position = 0;
+        self.playing_from_user_items = false;
     }
 
     pub fn clear_user_items(&mut self) {
@@ -52,6 +53,7 @@ impl Queue {
         self.added_items_in_main_queue.clear();
         self.items = items;
         self.position = position;
+        self.playing_from_user_items = false;
         self.compute_positions();
     }
     
@@ -69,7 +71,9 @@ impl Queue {
         self.user_items.push(item);
     }
 
-    pub fn get_playing_from_user_items_bool(&mut self) -> bool{
+    /// Whether the current item was added by the user with "add to queue",
+    /// as opposed to being part of the loaded album, playlist, etc.
+    pub fn is_playing_user_item(&self) -> bool {
         self.playing_from_user_items
     }
 
@@ -148,6 +152,7 @@ impl Queue {
 
     pub fn skip_to_previous(&mut self) {
         self.position = self.previous_position();
+        self.playing_from_user_items = false;
     }
 
     pub fn skip_to_next(&mut self) {
@@ -200,5 +205,51 @@ impl Queue {
             QueueBehavior::LoopTrack => self.position,
             QueueBehavior::LoopAll => (self.position + 1) % self.items.len(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        audio::normalize::NormalizationLevel,
+        item_id::{ItemId, ItemIdType},
+    };
+
+    fn item(id: u128) -> PlaybackItem {
+        PlaybackItem {
+            item_id: ItemId::new(id, ItemIdType::Track),
+            norm_level: NormalizationLevel::Track,
+        }
+    }
+
+    #[test]
+    fn user_items_are_flagged_only_while_they_play() {
+        let mut queue = Queue::new();
+        queue.fill(vec![item(1), item(2)], 0);
+        assert!(!queue.is_playing_user_item());
+
+        queue.add(item(9));
+        queue.skip_to_following();
+        assert_eq!(queue.get_current(), Some(&item(9)));
+        assert!(queue.is_playing_user_item());
+
+        queue.skip_to_following();
+        assert_eq!(queue.get_current(), Some(&item(2)));
+        assert!(!queue.is_playing_user_item());
+    }
+
+    #[test]
+    fn loading_a_new_queue_resets_the_flag() {
+        let mut queue = Queue::new();
+        queue.fill(vec![item(1), item(2)], 0);
+        queue.add(item(2));
+        queue.skip_to_next();
+        assert!(queue.is_playing_user_item());
+
+        // The same track, but started from its playlist.
+        queue.fill(vec![item(1), item(2)], 1);
+        assert_eq!(queue.get_current(), Some(&item(2)));
+        assert!(!queue.is_playing_user_item());
     }
 }
