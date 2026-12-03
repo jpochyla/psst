@@ -14,9 +14,11 @@ pub enum QueueBehavior {
 pub struct Queue {
     items: Vec<PlaybackItem>,
     added_items_in_main_queue: Vec<(usize, usize)>,
+    /// Items added with "add to queue" that have not started playing yet, in
+    /// the order they will play.  The queue view of the GUI lists the same
+    /// items, so both sides can address them by index.
     user_items: Vec<PlaybackItem>,
     position: usize,
-    user_items_position: usize,
     positions: Vec<usize>,
     behavior: QueueBehavior,
     playing_from_user_items: bool,
@@ -29,7 +31,6 @@ impl Queue {
             added_items_in_main_queue: Vec::new(),
             user_items: Vec::new(),
             position: 0,
-            user_items_position: 0,
             positions: Vec::new(),
             behavior: QueueBehavior::default(),
             playing_from_user_items: false,
@@ -45,7 +46,6 @@ impl Queue {
 
     pub fn clear_user_items(&mut self) {
         self.user_items.clear();
-        self.user_items_position = 0;
     }
 
     pub fn fill(&mut self, items: Vec<PlaybackItem>, position: usize) {
@@ -57,14 +57,9 @@ impl Queue {
         self.compute_positions();
     }
     
+    /// Drop the first `index` user items, so the one at `index` plays next.
     pub fn skip_to_place_in_queue(&mut self, index: usize) {
-        if self.playing_from_user_items {
-            self.user_items = self.user_items.split_off(index + 1);
-        }
-        else {
-            self.user_items = self.user_items.split_off(index);
-        }
-        self.user_items_position = 0;
+        self.user_items.drain(..index.min(self.user_items.len()));
     }
 
     pub fn add(&mut self, item: PlaybackItem) {
@@ -78,14 +73,8 @@ impl Queue {
     }
 
     pub fn remove(&mut self, index: usize) {
-        if self.playing_from_user_items {
-            self.user_items.remove(index+1);
-        }
-        else {
+        if index < self.user_items.len() {
             self.user_items.remove(index);
-        }
-        if self.user_items_position < index && self.user_items_position > 0 {
-            self.user_items_position -= 1;
         }
     }
 
@@ -102,15 +91,12 @@ impl Queue {
             }
         }
 
-        if self.user_items.len() > self.user_items_position {
-            self.items.insert(
-                self.positions.len(),
-                self.user_items[self.user_items_position],
-            );
+        if !self.user_items.is_empty() {
+            let item = self.user_items.remove(0);
+            self.items.insert(self.positions.len(), item);
 
             self.positions
                 .insert(self.position + 1, self.positions.len());
-            self.user_items_position += 1;
 
             self.added_items_in_main_queue.push((self.positions.len(), self.position + 1));
             self.playing_from_user_items = true;
@@ -237,6 +223,66 @@ mod tests {
         queue.skip_to_following();
         assert_eq!(queue.get_current(), Some(&item(2)));
         assert!(!queue.is_playing_user_item());
+    }
+
+    /// Play `count` user items, one after the other.
+    fn play_user_items(queue: &mut Queue, count: usize) {
+        for _ in 0..count {
+            queue.skip_to_following();
+            assert!(queue.is_playing_user_item());
+        }
+    }
+
+    #[test]
+    fn remove_counts_from_the_next_unplayed_user_item() {
+        let mut queue = Queue::new();
+        queue.fill(vec![item(1), item(2)], 0);
+        for id in [10, 11, 12, 13] {
+            queue.add(item(id));
+        }
+        play_user_items(&mut queue, 2);
+        assert_eq!(queue.get_current(), Some(&item(11)));
+
+        // 12 and 13 are left; remove the second of them.
+        queue.remove(1);
+        queue.skip_to_following();
+        assert_eq!(queue.get_current(), Some(&item(12)));
+        queue.skip_to_following();
+        assert_eq!(queue.get_current(), Some(&item(2)));
+        assert!(!queue.is_playing_user_item());
+    }
+
+    #[test]
+    fn skip_to_place_counts_from_the_next_unplayed_user_item() {
+        let mut queue = Queue::new();
+        queue.fill(vec![item(1), item(2)], 0);
+        for id in [10, 11, 12] {
+            queue.add(item(id));
+        }
+        play_user_items(&mut queue, 3);
+        for id in [20, 21, 22] {
+            queue.add(item(id));
+        }
+
+        // Jump to the second of the three that are left.
+        queue.skip_to_place_in_queue(1);
+        queue.skip_to_next();
+        assert_eq!(queue.get_current(), Some(&item(21)));
+        queue.skip_to_following();
+        assert_eq!(queue.get_current(), Some(&item(22)));
+        queue.skip_to_following();
+        assert_eq!(queue.get_current(), Some(&item(2)));
+    }
+
+    #[test]
+    fn out_of_range_indices_are_ignored() {
+        let mut queue = Queue::new();
+        queue.fill(vec![item(1), item(2)], 0);
+        queue.add(item(10));
+        queue.remove(5);
+        queue.skip_to_place_in_queue(5);
+        queue.skip_to_following();
+        assert_eq!(queue.get_current(), Some(&item(2)));
     }
 
     #[test]
