@@ -53,6 +53,7 @@ pub fn panel_widget() -> impl Widget<AppState> {
                 Err(err) => log::warn!("failed to restore the last track: {err}"),
             },
         )
+        .with_id(cmd::WIDGET_PLAYBACK)
 }
 
 fn playing_item_widget() -> impl Widget<NowPlaying> {
