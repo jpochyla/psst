@@ -41,7 +41,6 @@ pub const NAVIGATE_REFRESH: Selector = Selector::new("app.navigate-refresh");
 pub const TOGGLE_LYRICS: Selector = Selector::new("app.toggle-lyrics");
 
 // Playback state
-// The `bool` says whether the item comes from the user's "add to queue" list.
 pub const PLAYBACK_LOADING: Selector<(ItemId, bool)> = Selector::new("app.playback-loading");
 pub const PLAYBACK_PLAYING: Selector<(ItemId, Duration, bool)> =
     Selector::new("app.playback-playing");

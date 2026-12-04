@@ -14,9 +14,6 @@ pub enum QueueBehavior {
 pub struct Queue {
     items: Vec<PlaybackItem>,
     added_items_in_main_queue: Vec<(usize, usize)>,
-    /// Items added with "add to queue" that have not started playing yet, in
-    /// the order they will play.  The queue view of the GUI lists the same
-    /// items, so both sides can address them by index.
     user_items: Vec<PlaybackItem>,
     position: usize,
     positions: Vec<usize>,
@@ -78,7 +75,9 @@ impl Queue {
         }
     }
 
-    fn handle_added_queue(&mut self) {
+    /// Returns `true` if the position already points at the item to play, so
+    /// the caller must not advance it.
+    fn handle_added_queue(&mut self) -> bool {
         if !self.added_items_in_main_queue.is_empty() {
             let item_index = self.added_items_in_main_queue[0].0;
             let position_index = self.added_items_in_main_queue[0].1;
@@ -95,14 +94,26 @@ impl Queue {
             let item = self.user_items.remove(0);
             self.items.insert(self.positions.len(), item);
 
-            self.positions
-                .insert(self.position + 1, self.positions.len());
+            // Without a current item (nothing loaded, or the queue has run
+            // out) there is nothing to insert after, so the item goes last.
+            let no_current = self.position >= self.positions.len();
+            let insert_at = if no_current {
+                self.positions.len()
+            } else {
+                self.position + 1
+            };
+            self.positions.insert(insert_at, self.positions.len());
 
             self.added_items_in_main_queue
-                .push((self.positions.len(), self.position + 1));
+                .push((self.positions.len(), insert_at));
             self.playing_from_user_items = true;
+            if no_current {
+                self.position = insert_at;
+            }
+            no_current
         } else {
             self.playing_from_user_items = false;
+            false
         }
     }
 
@@ -142,13 +153,15 @@ impl Queue {
     }
 
     pub fn skip_to_next(&mut self) {
-        self.handle_added_queue();
-        self.position = self.next_position();
+        if !self.handle_added_queue() {
+            self.position = self.next_position();
+        }
     }
 
     pub fn skip_to_following(&mut self) {
-        self.handle_added_queue();
-        self.position = self.following_position();
+        if !self.handle_added_queue() {
+            self.position = self.following_position();
+        }
     }
 
     pub fn get_current(&self) -> Option<&PlaybackItem> {
@@ -283,6 +296,38 @@ mod tests {
         queue.skip_to_place_in_queue(5);
         queue.skip_to_following();
         assert_eq!(queue.get_current(), Some(&item(2)));
+    }
+
+    #[test]
+    fn user_items_play_when_nothing_is_loaded() {
+        let mut queue = Queue::new();
+        queue.add(item(10));
+        queue.add(item(11));
+
+        queue.skip_to_next();
+        assert_eq!(queue.get_current(), Some(&item(10)));
+        assert!(queue.is_playing_user_item());
+        queue.skip_to_following();
+        assert_eq!(queue.get_current(), Some(&item(11)));
+        queue.skip_to_following();
+        assert_eq!(queue.get_current(), None);
+
+        queue.add(item(12));
+        queue.skip_to_next();
+        assert_eq!(queue.get_current(), Some(&item(12)));
+    }
+
+    #[test]
+    fn user_items_play_after_the_queue_has_run_out() {
+        let mut queue = Queue::new();
+        queue.fill(vec![item(1)], 0);
+        queue.skip_to_following();
+        assert_eq!(queue.get_current(), None);
+
+        queue.add(item(10));
+        queue.skip_to_next();
+        assert_eq!(queue.get_current(), Some(&item(10)));
+        assert!(queue.is_playing_user_item());
     }
 
     #[test]

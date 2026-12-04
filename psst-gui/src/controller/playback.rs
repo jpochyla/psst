@@ -1,5 +1,4 @@
 use std::{
-    cmp::Ordering,
     sync::Arc,
     thread::{self, JoinHandle},
     time::Duration,
@@ -74,12 +73,10 @@ fn init_scrobbler_instance(data: &AppState) -> Option<Scrobbler> {
     None
 }
 
-/// Find the entry for an item the player has just started.  An item taken from
-/// the user queue leaves the queue view at this point, which keeps the view in
-/// step with the player.  Starting the same track from anywhere else does not
-/// touch the view.
+/// Entry for an item the player just started.  One from the user queue leaves
+/// the queue view here.
 fn started_entry(data: &mut AppState, item: ItemId, from_user_queue: bool) -> Option<QueueEntry> {
-    let queue_view = &mut data.added_queue.displayed_queue;
+    let queue_view = &mut data.added_queue;
     if from_user_queue
         && queue_view
             .front()
@@ -674,60 +671,42 @@ where
             }
             Event::Command(cmd) if cmd.is(cmd::SKIP_TO_PLACE_IN_QUEUE) => {
                 let track_pos = *cmd.get_unchecked(cmd::SKIP_TO_PLACE_IN_QUEUE);
-                match track_pos.cmp(&0) {
-                    Ordering::Greater => {
-                        if data.playback.queue.is_empty()
-                            || (data.playback.queue.len() <= 1
-                                && matches!(data.playback.queue[0].origin, PlaybackOrigin::Queue))
-                        {
-                            data.playback.queue.clear();
-                            data.playback
-                                .queue
-                                .push_back(data.added_queue.displayed_queue[track_pos].clone());
-                            // The clicked entry starts playing right away, so it
-                            // leaves the queue view together with those before it.
-                            data.added_queue.displayed_queue =
-                                data.added_queue.displayed_queue.split_off(track_pos + 1);
-                            self.skip_to_place_in_queue(&(track_pos + 1));
-                            self.play(&data.playback.queue, track_pos);
-                        } else if data.playback.now_playing.is_some() {
-                            data.added_queue.displayed_queue =
-                                data.added_queue.displayed_queue.split_off(track_pos);
-                            self.skip_to_place_in_queue(&track_pos);
-                            self.next();
-                        }
+                let queue_view = &mut data.added_queue;
+                let only_queued_items = data.playback.queue.len() <= 1
+                    && data
+                        .playback
+                        .queue
+                        .iter()
+                        .all(|queued| matches!(queued.origin, PlaybackOrigin::Queue));
+
+                if let Some(clicked) = queue_view.get(track_pos).cloned() {
+                    if only_queued_items {
+                        // Nothing to return to afterwards, play the entry on its own.
+                        *queue_view = queue_view.split_off(track_pos + 1);
+                        data.playback.queue.clear();
+                        data.playback.queue.push_back(clicked);
+                        self.skip_to_place_in_queue(&(track_pos + 1));
+                        self.play(&data.playback.queue, 0);
+                    } else if data.playback.now_playing.is_some() {
+                        // Drop the entries before it and let the player move on to it.
+                        *queue_view = queue_view.split_off(track_pos);
+                        self.skip_to_place_in_queue(&track_pos);
+                        self.next();
                     }
-                    Ordering::Equal => {
-                        if data.playback.queue.is_empty()
-                            || (data.playback.queue.len() <= 1
-                                && matches!(data.playback.queue[0].origin, PlaybackOrigin::Queue))
-                        {
-                            data.playback.queue.clear();
-                            data.playback
-                                .queue
-                                .push_back(data.added_queue.displayed_queue[track_pos].clone());
-                            self.remove_from_queue(&track_pos);
-                            data.added_queue.displayed_queue.remove(track_pos);
-                            self.play(&data.playback.queue, track_pos);
-                        } else if data.playback.now_playing.is_some() {
-                            self.next();
-                        }
-                    }
-                    _ => {}
                 }
 
                 ctx.set_handled();
             }
             Event::Command(cmd) if cmd.is(cmd::REMOVE_FROM_QUEUE) => {
                 let item = cmd.get_unchecked(cmd::REMOVE_FROM_QUEUE);
-                data.added_queue.displayed_queue.remove(*item);
+                data.added_queue.remove(*item);
                 self.remove_from_queue(item);
                 data.info_alert("Track removed from queue.");
 
                 ctx.set_handled();
             }
             Event::Command(cmd) if cmd.is(cmd::CLEAR_QUEUE) => {
-                data.added_queue.displayed_queue.clear();
+                data.added_queue.clear();
                 self.clear_queue();
                 data.info_alert("Tracks cleared from queue.");
             }

@@ -85,14 +85,9 @@ pub struct AppState {
     pub home_detail: HomeDetail,
     pub alerts: Vector<Alert>,
     pub finder: Finder,
-    pub added_queue: QueueFields,
+    pub added_queue: Vector<QueueEntry>,
     pub lyrics: Promise<Vector<TrackLines>>,
     pub credits: Option<TrackCredits>,
-}
-
-#[derive(Clone, Data, Lens)]
-pub struct QueueFields {
-    pub displayed_queue: Vector<QueueEntry>,
 }
 
 impl AppState {
@@ -131,9 +126,7 @@ impl AppState {
                 lastfm_auth_result: None,
             },
             playback,
-            added_queue: QueueFields {
-                displayed_queue: Vector::new(),
-            },
+            added_queue: Vector::new(),
             search: Search {
                 input: "".into(),
                 topic: None,
@@ -227,9 +220,7 @@ impl AppState {
 }
 
 impl AppState {
-    /// Find the entry for an item the player has started.  `from_user_queue`
-    /// comes from the player and says which of the two queues it was taken
-    /// from; a track can be in both, with different origins.
+    /// A track can be in both queues; `from_user_queue` says which one to prefer.
     pub fn queued_entry(&self, item_id: ItemId, from_user_queue: bool) -> Option<QueueEntry> {
         let find = |queue: &Vector<QueueEntry>| {
             queue
@@ -238,14 +229,14 @@ impl AppState {
                 .cloned()
         };
         if from_user_queue {
-            find(&self.added_queue.displayed_queue).or_else(|| find(&self.playback.queue))
+            find(&self.added_queue).or_else(|| find(&self.playback.queue))
         } else {
-            find(&self.playback.queue).or_else(|| find(&self.added_queue.displayed_queue))
+            find(&self.playback.queue).or_else(|| find(&self.added_queue))
         }
     }
 
     pub fn add_queued_entry(&mut self, queue_entry: QueueEntry) {
-        self.added_queue.displayed_queue.push_back(queue_entry);
+        self.added_queue.push_back(queue_entry);
     }
 
     pub fn mark_unplayable(&mut self, id: TrackId) {
