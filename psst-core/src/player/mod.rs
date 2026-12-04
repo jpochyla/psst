@@ -54,7 +54,6 @@ pub struct Player {
     audio_output_sink: DefaultAudioSink,
     playback_mgr: PlaybackManager,
     consecutive_loading_failures: usize,
-    /// Item for which `QueueEnding` was already reported.
     queue_ending_reported: Option<PlaybackItem>,
 }
 

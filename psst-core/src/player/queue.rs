@@ -49,14 +49,12 @@ impl Queue {
         self.user_items.push(item);
     }
 
-    /// Append items to the end of the queue, keeping the current position.
     pub fn extend(&mut self, items: Vec<PlaybackItem>) {
         let start = self.items.len();
         self.items.extend(items);
         self.positions.extend(start..self.items.len());
     }
 
-    /// Whether anything is left to play after the current item.
     pub fn has_following(&self) -> bool {
         match self.behavior {
             QueueBehavior::Sequential | QueueBehavior::Random => {
