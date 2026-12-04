@@ -293,14 +293,27 @@ where
         match event {
             Event::Notification(note) => {
                 if let Some(position) = note.get(cmd::PLAY) {
+                    // Leave unplayable tracks out of the queue, and ignore the click
+                    // completely if it landed on one of them.
                     let mut items = Vector::new();
-                    data.data.for_each(|item, _| items.push_back(item));
-                    let payload = PlaybackPayload {
-                        items,
-                        origin: data.data.origin(),
-                        position: position.to_owned(),
-                    };
-                    ctx.submit_command(cmd::PLAY_TRACKS.with(payload));
+                    let mut start = None;
+                    data.data.for_each(|item, item_position| {
+                        if data.ctx.is_unplayable(&item) {
+                            return;
+                        }
+                        if item_position == *position {
+                            start = Some(items.len());
+                        }
+                        items.push_back(item);
+                    });
+                    if let Some(position) = start {
+                        let payload = PlaybackPayload {
+                            items,
+                            origin: data.data.origin(),
+                            position,
+                        };
+                        ctx.submit_command(cmd::PLAY_TRACKS.with(payload));
+                    }
                     ctx.set_handled();
                 }
             }

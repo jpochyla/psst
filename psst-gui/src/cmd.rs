@@ -52,6 +52,7 @@ pub const PLAYBACK_QUEUE_ENDING: Selector = Selector::new("app.playback-queue-en
 pub const AUTOPLAY_FETCH: Selector<AutoplayRequest> = Selector::new("app.autoplay-fetch");
 pub const AUTOPLAY_LOADED: Selector<Vector<Arc<Track>>> = Selector::new("app.autoplay-loaded");
 pub const PLAYBACK_LOAD_FAILED: Selector<String> = Selector::new("app.playback-load-failed");
+pub const PLAYBACK_UNPLAYABLE: Selector<ItemId> = Selector::new("app.playback-unplayable");
 
 // Playback restore
 pub const RESTORE_LAST_TRACK: Selector<TrackId> = Selector::new("app.restore-last-track");

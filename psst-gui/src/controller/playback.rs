@@ -15,7 +15,8 @@ use psst_core::{
     audio::{normalize::NormalizationLevel, output::DefaultAudioOutput},
     cache::Cache,
     cdn::Cdn,
-    item_id::ItemId,
+    error::Error,
+    item_id::{ItemId, ItemIdType},
     lastfm::LastFmClient,
     player::{item::PlaybackItem, PlaybackConfig, Player, PlayerCommand, PlayerEvent},
     session::SessionService,
@@ -31,7 +32,7 @@ use crate::{
     data::Nav,
     data::{
         AppState, AutoplayRequest, Config, NowPlaying, Playable, Playback, PlaybackOrigin,
-        PlaybackState, QueueBehavior, QueueEntry, Track,
+        PlaybackState, QueueBehavior, QueueEntry, Track, TrackId,
     },
     ui::lyrics,
 };
@@ -168,8 +169,15 @@ impl PlaybackController {
                         .unwrap();
                 }
                 PlayerEvent::Loaded {
-                    result: Err(err), ..
+                    item,
+                    result: Err(err),
                 } => {
+                    // No audio file, retrying will not help.
+                    if matches!(err, Error::MediaFileNotFound) {
+                        event_sink
+                            .submit_command(cmd::PLAYBACK_UNPLAYABLE, item.item_id, widget_id)
+                            .unwrap();
+                    }
                     event_sink
                         .submit_command(cmd::PLAYBACK_LOAD_FAILED, err.to_string(), widget_id)
                         .unwrap();
@@ -598,6 +606,13 @@ where
             }
             Event::Command(cmd) if cmd.is(cmd::PLAYBACK_LOAD_FAILED) => {
                 data.error_alert(cmd.get_unchecked(cmd::PLAYBACK_LOAD_FAILED));
+                ctx.set_handled();
+            }
+            Event::Command(cmd) if cmd.is(cmd::PLAYBACK_UNPLAYABLE) => {
+                let item_id = *cmd.get_unchecked(cmd::PLAYBACK_UNPLAYABLE);
+                if item_id.id_type == ItemIdType::Track {
+                    data.mark_unplayable(TrackId(item_id));
+                }
                 ctx.set_handled();
             }
             Event::Command(cmd) if cmd.is(cmd::PLAYBACK_STOPPED) => {
