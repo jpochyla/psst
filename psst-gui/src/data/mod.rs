@@ -220,20 +220,18 @@ impl AppState {
 }
 
 impl AppState {
-    pub fn queued_entry(&self, item_id: ItemId) -> Option<QueueEntry> {
-        if let Some(queued) = self
-            .playback
-            .queue
-            .iter()
-            .find(|queued| queued.item.id() == item_id)
-            .cloned()
-        {
-            Some(queued)
-        } else {
-            self.added_queue
+    /// A track can be in both queues; `from_user_queue` says which one to prefer.
+    pub fn queued_entry(&self, item_id: ItemId, from_user_queue: bool) -> Option<QueueEntry> {
+        let find = |queue: &Vector<QueueEntry>| {
+            queue
                 .iter()
                 .find(|queued| queued.item.id() == item_id)
                 .cloned()
+        };
+        if from_user_queue {
+            find(&self.added_queue).or_else(|| find(&self.playback.queue))
+        } else {
+            find(&self.playback.queue).or_else(|| find(&self.added_queue))
         }
     }
 
