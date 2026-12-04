@@ -47,7 +47,6 @@ pub struct PlaybackController {
     startup: bool,
     restored: bool,
     resume_at: Option<(ItemId, Duration)>,
-    /// An autoplay request is on its way and its result is still wanted.
     autoplay_pending: bool,
 }
 fn init_scrobbler_instance(data: &AppState) -> Option<Scrobbler> {
