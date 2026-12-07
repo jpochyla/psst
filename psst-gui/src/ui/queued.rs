@@ -10,7 +10,7 @@ use crate::{
 use druid::{
     widget::prelude::*,
     widget::{CrossAxisAlignment, Either, Flex, Label, LineBreaking, List, Scroll},
-    Data, Lens, LensExt, LocalizedString, Menu, MenuItem, MouseButton, Point, Rect, WidgetExt,
+    Data, Key, Lens, LensExt, LocalizedString, Menu, MenuItem, MouseButton, Point, Rect, WidgetExt,
 };
 use druid_shell::Cursor;
 
@@ -219,10 +219,68 @@ impl<W: Widget<Vector<QueueEntryWithIndex>>> Widget<Vector<QueueEntryWithIndex>>
     }
 }
 
+const ROW_HOT: Key<bool> = Key::new("app.queue.row-hot");
+
+/// Exposes its own hot state to descendants through `ROW_HOT` while painting.
+struct HotScope<W>(W);
+
+impl<T: Data, W: Widget<T>> Widget<T> for HotScope<W> {
+    fn event(&mut self, ctx: &mut EventCtx, event: &Event, data: &mut T, env: &Env) {
+        self.0.event(ctx, event, data, env);
+    }
+
+    fn lifecycle(&mut self, ctx: &mut LifeCycleCtx, event: &LifeCycle, data: &T, env: &Env) {
+        if let LifeCycle::HotChanged(_) = event {
+            ctx.request_paint();
+        }
+        self.0.lifecycle(ctx, event, data, env);
+    }
+
+    fn update(&mut self, ctx: &mut UpdateCtx, old_data: &T, data: &T, env: &Env) {
+        self.0.update(ctx, old_data, data, env);
+    }
+
+    fn layout(&mut self, ctx: &mut LayoutCtx, bc: &BoxConstraints, data: &T, env: &Env) -> Size {
+        self.0.layout(ctx, bc, data, env)
+    }
+
+    fn paint(&mut self, ctx: &mut PaintCtx, data: &T, env: &Env) {
+        let env = env.clone().adding(ROW_HOT, ctx.is_hot());
+        self.0.paint(ctx, data, &env);
+    }
+}
+
+/// Keeps its layout space, but only paints while the enclosing `HotScope` is hot.
+struct RevealOnHot<W>(W);
+
+impl<T: Data, W: Widget<T>> Widget<T> for RevealOnHot<W> {
+    fn event(&mut self, ctx: &mut EventCtx, event: &Event, data: &mut T, env: &Env) {
+        self.0.event(ctx, event, data, env);
+    }
+
+    fn lifecycle(&mut self, ctx: &mut LifeCycleCtx, event: &LifeCycle, data: &T, env: &Env) {
+        self.0.lifecycle(ctx, event, data, env);
+    }
+
+    fn update(&mut self, ctx: &mut UpdateCtx, old_data: &T, data: &T, env: &Env) {
+        self.0.update(ctx, old_data, data, env);
+    }
+
+    fn layout(&mut self, ctx: &mut LayoutCtx, bc: &BoxConstraints, data: &T, env: &Env) -> Size {
+        self.0.layout(ctx, bc, data, env)
+    }
+
+    fn paint(&mut self, ctx: &mut PaintCtx, data: &T, env: &Env) {
+        if env.get(ROW_HOT) {
+            self.0.paint(ctx, data, env);
+        }
+    }
+}
+
 // Widget for displaying a list of queue entries with index
 fn queue_list_widget() -> impl Widget<Vector<QueueEntryWithIndex>> {
     Reorder::new(List::new(|| {
-        Flex::row()
+        let row = Flex::row()
             .with_flex_child(
                 Flex::column()
                     .cross_axis_alignment(CrossAxisAlignment::Start)
@@ -253,7 +311,8 @@ fn queue_list_widget() -> impl Widget<Vector<QueueEntryWithIndex>> {
                 1.0,
             )
             .with_default_spacer()
-            .with_child(
+            // The remove icon is only shown while the row is hovered.
+            .with_child(RevealOnHot(
                 icons::CLOSE_CIRCLE
                     .scale((16.0, 16.0))
                     .link()
@@ -262,10 +321,11 @@ fn queue_list_widget() -> impl Widget<Vector<QueueEntryWithIndex>> {
                         ctx.submit_command(cmd::REMOVE_FROM_QUEUE.with(data.index));
                     })
                     .with_cursor(Cursor::Pointer),
-            )
+            ))
             .padding(theme::grid(1.0))
             .link()
-            .rounded(theme::BUTTON_BORDER_RADIUS)
+            .rounded(theme::BUTTON_BORDER_RADIUS);
+        HotScope(row)
     }))
     .padding(theme::grid(1.0))
 }
