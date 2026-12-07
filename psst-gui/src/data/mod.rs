@@ -101,6 +101,7 @@ impl AppState {
             library: Arc::clone(&library),
             show_track_cover: config.show_track_cover,
             nav: Nav::Home,
+            unplayable: HashSet::new(),
         });
         let playback = Playback {
             state: PlaybackState::Stopped,
@@ -232,6 +233,10 @@ impl AppState {
 
     pub fn add_queued_entry(&mut self, queue_entry: QueueEntry) {
         self.added_queue.push_back(queue_entry);
+    }
+
+    pub fn mark_unplayable(&mut self, id: TrackId) {
+        self.common_ctx_mut().unplayable.insert(id);
     }
 
     pub fn loading_playback(&mut self, item: Playable, origin: PlaybackOrigin) {
@@ -575,9 +580,21 @@ pub struct CommonCtx {
     pub library: Arc<Library>,
     pub show_track_cover: bool,
     pub nav: Nav,
+    pub unplayable: HashSet<TrackId>,
 }
 
 impl CommonCtx {
+    pub fn is_unplayable_track(&self, track: &Track) -> bool {
+        track.is_unavailable() || self.unplayable.contains(&track.id)
+    }
+
+    pub fn is_unplayable(&self, item: &Playable) -> bool {
+        match item {
+            Playable::Track(track) => self.is_unplayable_track(track),
+            Playable::Episode(_) => false,
+        }
+    }
+
     pub fn is_playing(&self, item: &Playable) -> bool {
         matches!(&self.now_playing, Some(i) if i.same(item))
     }

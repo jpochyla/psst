@@ -49,6 +49,7 @@ pub const PLAYBACK_RESUMING: Selector = Selector::new("app.playback-resuming");
 pub const PLAYBACK_BLOCKED: Selector = Selector::new("app.playback-blocked");
 pub const PLAYBACK_STOPPED: Selector = Selector::new("app.playback-stopped");
 pub const PLAYBACK_LOAD_FAILED: Selector<String> = Selector::new("app.playback-load-failed");
+pub const PLAYBACK_UNPLAYABLE: Selector<ItemId> = Selector::new("app.playback-unplayable");
 
 // Playback restore
 pub const RESTORE_LAST_TRACK: Selector<TrackId> = Selector::new("app.restore-last-track");
