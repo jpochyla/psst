@@ -1,5 +1,5 @@
-use crate::data::{Playable, Track, TrackId};
-use druid::{Selector, WidgetId};
+use crate::data::{AutoplayRequest, Playable, Track, TrackId};
+use druid::{im::Vector, Selector, WidgetId};
 use psst_core::{item_id::ItemId, oauth::WebApiToken, player::item::PlaybackItem};
 use std::sync::Arc;
 use std::time::Duration;
@@ -48,6 +48,9 @@ pub const PLAYBACK_PAUSING: Selector = Selector::new("app.playback-pausing");
 pub const PLAYBACK_RESUMING: Selector = Selector::new("app.playback-resuming");
 pub const PLAYBACK_BLOCKED: Selector = Selector::new("app.playback-blocked");
 pub const PLAYBACK_STOPPED: Selector = Selector::new("app.playback-stopped");
+pub const PLAYBACK_QUEUE_ENDING: Selector = Selector::new("app.playback-queue-ending");
+pub const AUTOPLAY_FETCH: Selector<AutoplayRequest> = Selector::new("app.autoplay-fetch");
+pub const AUTOPLAY_LOADED: Selector<Vector<Arc<Track>>> = Selector::new("app.autoplay-loaded");
 pub const PLAYBACK_LOAD_FAILED: Selector<String> = Selector::new("app.playback-load-failed");
 pub const PLAYBACK_UNPLAYABLE: Selector<ItemId> = Selector::new("app.playback-unplayable");
 

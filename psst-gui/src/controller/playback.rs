@@ -1,4 +1,5 @@
 use std::{
+    mem,
     sync::Arc,
     thread::{self, JoinHandle},
     time::Duration,
@@ -30,8 +31,8 @@ use crate::{
     cmd,
     data::Nav,
     data::{
-        AppState, Config, NowPlaying, Playable, Playback, PlaybackOrigin, PlaybackState,
-        QueueBehavior, QueueEntry, TrackId,
+        AppState, AutoplayRequest, Config, NowPlaying, Playable, Playback, PlaybackOrigin,
+        PlaybackState, QueueBehavior, QueueEntry, Track, TrackId,
     },
     ui::lyrics,
 };
@@ -46,6 +47,7 @@ pub struct PlaybackController {
     startup: bool,
     restored: bool,
     resume_at: Option<(ItemId, Duration)>,
+    autoplay_pending: bool,
 }
 fn init_scrobbler_instance(data: &AppState) -> Option<Scrobbler> {
     if data.config.lastfm_enable {
@@ -85,6 +87,7 @@ impl PlaybackController {
             startup: true,
             restored: false,
             resume_at: None,
+            autoplay_pending: false,
         }
     }
 
@@ -152,6 +155,11 @@ impl PlaybackController {
                 PlayerEvent::Blocked { .. } => {
                     event_sink
                         .submit_command(cmd::PLAYBACK_BLOCKED, (), widget_id)
+                        .unwrap();
+                }
+                PlayerEvent::QueueEnding => {
+                    event_sink
+                        .submit_command(cmd::PLAYBACK_QUEUE_ENDING, (), widget_id)
                         .unwrap();
                 }
                 PlayerEvent::Stopped => {
@@ -427,6 +435,76 @@ impl PlaybackController {
         }));
     }
 
+    /// Ask for tracks to continue with, based on what is playing right now.
+    fn request_autoplay(&mut self, ctx: &mut EventCtx, data: &AppState) {
+        if !data.config.autoplay {
+            return;
+        }
+        let Some(now_playing) = &data.playback.now_playing else {
+            return;
+        };
+        let Playable::Track(track) = &now_playing.item else {
+            return;
+        };
+        let context_uri = match &now_playing.origin {
+            PlaybackOrigin::Album(link) => format!("spotify:album:{}", link.id),
+            PlaybackOrigin::Playlist(link) => format!("spotify:playlist:{}", link.id),
+            _ => track_uri(track),
+        };
+        const MAX_RECENT: usize = 100;
+        let recent_uris = data
+            .playback
+            .queue
+            .iter()
+            .rev()
+            .filter_map(|queued| queued.item.track())
+            .take(MAX_RECENT)
+            .map(|track| track_uri(track).into())
+            .collect();
+        self.autoplay_pending = true;
+        ctx.submit_command(cmd::AUTOPLAY_FETCH.with(AutoplayRequest {
+            context_uri: context_uri.into(),
+            recent_uris,
+        }));
+    }
+
+    /// Continue the queue with the tracks an autoplay request came back with.
+    fn continue_with_autoplay(&mut self, data: &mut AppState, tracks: &Vector<Arc<Track>>) {
+        if !mem::take(&mut self.autoplay_pending) {
+            // Something else was started or playback was stopped in the meantime.
+            return;
+        }
+        let entries: Vector<QueueEntry> = tracks
+            .iter()
+            .filter(|track| {
+                track.is_playable != Some(false) && data.queued_entry(track.id.0).is_none()
+            })
+            .map(|track| QueueEntry {
+                item: Playable::Track(track.clone()),
+                origin: PlaybackOrigin::Autoplay,
+            })
+            .collect();
+        if entries.is_empty() {
+            return;
+        }
+        let start = data.playback.queue.len();
+        data.playback.queue.append(entries.clone());
+        if data.playback.now_playing.is_none() {
+            // The last track ended before the request came back.
+            self.play(&data.playback.queue, start);
+        } else {
+            self.send(PlayerEvent::Command(PlayerCommand::ExtendQueue {
+                items: entries
+                    .iter()
+                    .map(|queued| PlaybackItem {
+                        item_id: queued.item.id(),
+                        norm_level: NormalizationLevel::Track,
+                    })
+                    .collect(),
+            }));
+        }
+    }
+
     fn set_queue_behavior(&mut self, behavior: QueueBehavior) {
         self.send(PlayerEvent::Command(PlayerCommand::SetQueueBehavior {
             behavior: match behavior {
@@ -555,6 +633,7 @@ where
             }
             Event::Command(cmd) if cmd.is(cmd::PLAY_TRACKS) => {
                 let payload = cmd.get_unchecked(cmd::PLAY_TRACKS);
+                self.autoplay_pending = false;
                 data.playback.queue = payload
                     .items
                     .iter()
@@ -585,7 +664,17 @@ where
                 self.next();
                 ctx.set_handled();
             }
+            Event::Command(cmd) if cmd.is(cmd::PLAYBACK_QUEUE_ENDING) => {
+                self.request_autoplay(ctx, data);
+                ctx.set_handled();
+            }
+            Event::Command(cmd) if cmd.is(cmd::AUTOPLAY_LOADED) => {
+                let tracks = cmd.get_unchecked(cmd::AUTOPLAY_LOADED);
+                self.continue_with_autoplay(data, tracks);
+                ctx.set_handled();
+            }
             Event::Command(cmd) if cmd.is(cmd::PLAY_STOP) => {
+                self.autoplay_pending = false;
                 self.stop();
                 ctx.set_handled();
             }
@@ -734,4 +823,8 @@ fn random_lowercase_string(len: usize) -> String {
         chars.push('a');
     }
     chars.into_iter().rev().collect()
+}
+
+fn track_uri(track: &Track) -> String {
+    format!("spotify:track:{}", track.id.0.to_base62())
 }

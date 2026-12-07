@@ -148,6 +148,7 @@ pub enum PlaybackOrigin {
     Show(ShowLink),
     Search(Arc<str>),
     Recommendations(Arc<RecommendationsRequest>),
+    Autoplay,
 }
 
 impl PlaybackOrigin {
@@ -160,6 +161,7 @@ impl PlaybackOrigin {
             PlaybackOrigin::Show(link) => Nav::ShowDetail(link.clone()),
             PlaybackOrigin::Search(query) => Nav::SearchResults(query.clone()),
             PlaybackOrigin::Recommendations(request) => Nav::Recommendations(request.clone()),
+            PlaybackOrigin::Autoplay => Nav::Home,
         }
     }
 }
@@ -174,8 +176,18 @@ impl fmt::Display for PlaybackOrigin {
             PlaybackOrigin::Show(link) => link.name.fmt(f),
             PlaybackOrigin::Search(query) => query.fmt(f),
             PlaybackOrigin::Recommendations(_) => f.write_str("Recommended"),
+            PlaybackOrigin::Autoplay => f.write_str("Autoplay"),
         }
     }
+}
+
+/// What to continue from once the queue runs out.
+#[derive(Clone, Debug, Data)]
+pub struct AutoplayRequest {
+    /// URI of the album, playlist or track that was playing.
+    pub context_uri: Arc<str>,
+    /// URIs of the tracks already played, so they are not suggested again.
+    pub recent_uris: Vector<Arc<str>>,
 }
 
 #[derive(Clone, Debug, Data)]

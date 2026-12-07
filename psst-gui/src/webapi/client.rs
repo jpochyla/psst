@@ -39,10 +39,10 @@ use crate::{
     cmd,
     data::{
         self, utils::sanitize_html_string, Album, AlbumLink, AlbumType, Artist, ArtistAlbums,
-        ArtistInfo, ArtistLink, ArtistOverview, ArtistStats, Cached, DatePrecision, Episode, Image,
-        MixedView, Nav, Page, Playlist, PublicUser, Range, Recommendations, RecommendationsRequest,
-        SearchResults, SearchTopic, Show, ShowLink, SpotifyUrl, Track, TrackId, TrackLines,
-        UserProfile,
+        ArtistInfo, ArtistLink, ArtistOverview, ArtistStats, AutoplayRequest, Cached,
+        DatePrecision, Episode, Image, MixedView, Nav, Page, Playlist, PublicUser, Range,
+        Recommendations, RecommendationsRequest, SearchResults, SearchTopic, Show, ShowLink,
+        SpotifyUrl, Track, TrackId, TrackLines, UserProfile,
     },
     error::Error,
     ui::credits::TrackCredits,
@@ -229,9 +229,14 @@ impl WebApi {
             Method::Get => configure_request(self.agent.get(&url), token, ct, headers)
                 .call()
                 .map_err(|err| Error::WebApiError(err.to_string())),
-            Method::Post => configure_request(self.agent.post(&url), token, ct, headers)
-                .send_json(request.get_body())
-                .map_err(|err| Error::WebApiError(err.to_string())),
+            Method::Post => {
+                let req = configure_request(self.agent.post(&url), token, ct, headers);
+                match &request.raw_body {
+                    Some(raw) => req.send(raw.as_slice()),
+                    None => req.send_json(request.get_body()),
+                }
+                .map_err(|err| Error::WebApiError(err.to_string()))
+            }
             Method::Put => configure_request(self.agent.put(&url), token, ct, headers)
                 .send_json(request.get_body())
                 .map_err(|err| Error::WebApiError(err.to_string())),
@@ -1350,6 +1355,71 @@ impl WebApi {
         self.load(request)
     }
 
+    /// Tracks to continue with after `request.context_uri` has ended.
+    pub fn get_autoplay_tracks(
+        &self,
+        request: &AutoplayRequest,
+    ) -> Result<Vector<Arc<Track>>, Error> {
+        // The response only carries URIs and there is no working batch lookup,
+        // so every track costs a request.
+        const MAX_TRACKS: usize = 20;
+
+        #[derive(Deserialize)]
+        struct Context {
+            #[serde(default)]
+            pages: Vec<Page>,
+        }
+        #[derive(Deserialize)]
+        struct Page {
+            #[serde(default)]
+            tracks: Vec<ContextTrack>,
+        }
+        #[derive(Deserialize)]
+        struct ContextTrack {
+            #[serde(default)]
+            uri: String,
+        }
+
+        // `AutoplayContextRequest`: context_uri = 1, repeated recent_track_uri = 2.
+        fn put_string(buf: &mut Vec<u8>, field: u8, value: &str) {
+            buf.push(field << 3 | 2);
+            let mut len = value.len();
+            while len >= 0x80 {
+                buf.push(len as u8 | 0x80);
+                len >>= 7;
+            }
+            buf.push(len as u8);
+            buf.extend_from_slice(value.as_bytes());
+        }
+        let mut body = Vec::new();
+        put_string(&mut body, 1, &request.context_uri);
+        for uri in &request.recent_uris {
+            put_string(&mut body, 2, uri);
+        }
+
+        let context_request =
+            &RequestBuilder::new("context-resolve/v1/autoplay", Method::Post, None)
+                .set_base_uri("spclient.wg.spotify.com")
+                .set_raw_body("application/x-protobuf", body)
+                .partner_auth();
+        let context: Context = self.load(context_request)?;
+
+        Ok(context
+            .pages
+            .iter()
+            .flat_map(|page| &page.tracks)
+            .filter_map(|track| track.uri.strip_prefix("spotify:track:"))
+            .take(MAX_TRACKS)
+            .filter_map(|id| match self.get_track(id) {
+                Ok(track) => Some(track),
+                Err(err) => {
+                    log::warn!("failed to load autoplay track {id}: {err}");
+                    None
+                }
+            })
+            .collect())
+    }
+
     pub fn get_track_credits(&self, track_id: &str) -> Result<TrackCredits, Error> {
         let request = &RequestBuilder::new(
             format!("track-credits-view/v0/experimental/{track_id}/credits"),
@@ -2148,6 +2218,8 @@ struct RequestBuilder {
     headers: HashMap<String, String>,
     method: Method,
     body: Option<serde_json::Value>,
+    // Sent as-is instead of `body`, for endpoints that do not take JSON.
+    raw_body: Option<Vec<u8>>,
     // When set, authenticate with the first-party Login5 bearer + client-token
     // (for `api-partner.spotify.com`) instead of the Web API OAuth token.
     partner_auth: bool,
@@ -2164,6 +2236,7 @@ impl RequestBuilder {
             headers: HashMap::new(),
             method,
             body,
+            raw_body: None,
             partner_auth: false,
         }
     }
@@ -2198,6 +2271,10 @@ impl RequestBuilder {
     fn set_body(mut self, body: Option<serde_json::Value>) -> Self {
         self.body = body;
         self
+    }
+    fn set_raw_body(mut self, content_type: &str, body: Vec<u8>) -> Self {
+        self.raw_body = Some(body);
+        self.header("Content-Type", content_type)
     }
     fn get_method(&self) -> &Method {
         &self.method
