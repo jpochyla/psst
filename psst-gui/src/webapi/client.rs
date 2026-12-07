@@ -2032,23 +2032,8 @@ impl WebApi {
             })?;
 
         let tracks = self.get_playlist_tracks(playlist_id)?;
-        // let seed_features = self.get_audio_features(seed).ok();
         Ok(SongRadio { seed, tracks })
     }
-
-    // /// Fetch the audio features (energy, valence, tempo, ...) of a track. Not
-    // /// currently used.
-    // pub fn get_audio_features(&self, id: TrackId) -> Result<AudioFeatures, Error> {
-    //     let request = RequestBuilder::new(
-    //         format!("audio-attributes/v1/audio-features/{}", id.0.to_base62()),
-    //         Method::Get,
-    //         None,
-    //     )
-    //     .set_base_uri("spclient.wg.spotify.com")
-    //     .query("format", "json")
-    //     .partner_auth();
-    //     self.load(&request)
-    // }
 }
 
 /// Image endpoints.
