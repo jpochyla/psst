@@ -2032,7 +2032,15 @@ impl WebApi {
             })?;
 
         let tracks = self.get_playlist_tracks(playlist_id)?;
-        Ok(SongRadio { seed, tracks })
+        let seed_track = self
+            .get_track(&seed.0.to_base62())
+            .inspect_err(|err| log::warn!("song_radio: failed to load the seed track: {err}"))
+            .ok();
+        Ok(SongRadio {
+            seed,
+            seed_track,
+            tracks,
+        })
     }
 }
 

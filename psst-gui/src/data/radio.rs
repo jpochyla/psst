@@ -9,5 +9,8 @@ use super::{Track, TrackId};
 #[derive(Clone, Data, Lens)]
 pub struct SongRadio {
     pub seed: TrackId,
+    /// The seed track itself, shown at the top of the page.  `None` if it could
+    /// not be loaded.
+    pub seed_track: Option<Arc<Track>>,
     pub tracks: Vector<Arc<Track>>,
 }
