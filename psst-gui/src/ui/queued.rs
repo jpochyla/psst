@@ -10,7 +10,8 @@ use crate::{
 use druid::{
     widget::prelude::*,
     widget::{CrossAxisAlignment, Either, Flex, Label, LineBreaking, List, Scroll},
-    Data, Key, Lens, LensExt, LocalizedString, Menu, MenuItem, MouseButton, Point, Rect, WidgetExt,
+    Color, Data, Key, Lens, LensExt, LinearGradient, LocalizedString, Menu, MenuItem, MouseButton,
+    Point, Rect, UnitPoint, WidgetExt,
 };
 use druid_shell::Cursor;
 
@@ -277,6 +278,89 @@ impl<T: Data, W: Widget<T>> Widget<T> for RevealOnHot<W> {
     }
 }
 
+/// Fills the available width with a single line of text.  If the text does
+/// not fit, its right end fades into the background of the row.
+struct FadeRight<W> {
+    inner: W,
+    overflows: bool,
+}
+
+impl<W> FadeRight<W> {
+    const FADE_LENGTH: f64 = 12.0;
+    // TEMP: off for a comparison run, set back to `true`.
+    const ENABLED: bool = false;
+
+    fn new(inner: W) -> Self {
+        Self {
+            inner,
+            overflows: false,
+        }
+    }
+}
+
+impl<T: Data, W: Widget<T>> Widget<T> for FadeRight<W> {
+    fn event(&mut self, ctx: &mut EventCtx, event: &Event, data: &mut T, env: &Env) {
+        self.inner.event(ctx, event, data, env);
+    }
+
+    fn lifecycle(&mut self, ctx: &mut LifeCycleCtx, event: &LifeCycle, data: &T, env: &Env) {
+        self.inner.lifecycle(ctx, event, data, env);
+    }
+
+    fn update(&mut self, ctx: &mut UpdateCtx, old_data: &T, data: &T, env: &Env) {
+        self.inner.update(ctx, old_data, data, env);
+    }
+
+    fn layout(&mut self, ctx: &mut LayoutCtx, bc: &BoxConstraints, data: &T, env: &Env) -> Size {
+        // Let the text take the width it wants, to see whether it fits.
+        let unbounded = BoxConstraints::new(
+            Size::new(0.0, bc.min().height),
+            Size::new(f64::INFINITY, bc.max().height),
+        );
+        let size = self.inner.layout(ctx, &unbounded, data, env);
+        self.overflows = size.width > bc.max().width;
+        if bc.max().width.is_finite() {
+            Size::new(bc.max().width, size.height)
+        } else {
+            size
+        }
+    }
+
+    fn paint(&mut self, ctx: &mut PaintCtx, data: &T, env: &Env) {
+        let rect = ctx.size().to_rect();
+        ctx.with_save(|ctx| {
+            ctx.clip(rect);
+            self.inner.paint(ctx, data, env);
+        });
+        if Self::ENABLED && self.overflows {
+            // The row is highlighted while hovered, fade into what is there.
+            let mut background = env.get(theme::BACKGROUND_DARK);
+            if env.get(ROW_HOT) {
+                background = blend(background, env.get(theme::LINK_HOT_COLOR));
+            }
+            let fade = rect
+                .with_origin((rect.x1 - Self::FADE_LENGTH, rect.y0))
+                .intersect(rect);
+            ctx.fill(
+                fade,
+                &LinearGradient::new(
+                    UnitPoint::LEFT,
+                    UnitPoint::RIGHT,
+                    (background.with_alpha(0.0), background),
+                ),
+            );
+        }
+    }
+}
+
+/// The opaque color that results from painting `over` on top of `base`.
+fn blend(base: Color, over: Color) -> Color {
+    let (br, bg, bb, _) = base.as_rgba();
+    let (or, og, ob, alpha) = over.as_rgba();
+    let mix = |b: f64, o: f64| b * (1.0 - alpha) + o * alpha;
+    Color::rgb(mix(br, or), mix(bg, og), mix(bb, ob))
+}
+
 // Widget for displaying a list of queue entries with index
 fn queue_list_widget() -> impl Widget<Vector<QueueEntryWithIndex>> {
     Reorder::new(List::new(|| {
@@ -284,24 +368,22 @@ fn queue_list_widget() -> impl Widget<Vector<QueueEntryWithIndex>> {
             .with_flex_child(
                 Flex::column()
                     .cross_axis_alignment(CrossAxisAlignment::Start)
-                    .with_child(
+                    .with_child(FadeRight::new(
                         Label::new(|item: &QueueEntryWithIndex, _env: &Env| {
                             item.entry.item.name().to_string()
                         })
                         .with_font(theme::UI_FONT_MEDIUM)
-                        .with_line_break_mode(LineBreaking::Clip)
-                        .expand_width(),
-                    )
+                        .with_line_break_mode(LineBreaking::Clip),
+                    ))
                     .with_spacer(2.0)
-                    .with_child(
+                    .with_child(FadeRight::new(
                         Label::new(|item: &QueueEntryWithIndex, _env: &Env| {
                             item.entry.item.artist().to_string()
                         })
                         .with_text_size(theme::TEXT_SIZE_SMALL)
                         .with_text_color(theme::PLACEHOLDER_COLOR)
-                        .with_line_break_mode(LineBreaking::Clip)
-                        .expand_width(),
-                    )
+                        .with_line_break_mode(LineBreaking::Clip),
+                    ))
                     .context_menu(|item: &QueueEntryWithIndex| {
                         queue_entry_context_menu(item.clone())
                     })
@@ -310,7 +392,7 @@ fn queue_list_widget() -> impl Widget<Vector<QueueEntryWithIndex>> {
                     }),
                 1.0,
             )
-            .with_default_spacer()
+            .with_spacer(theme::grid(0.75))
             // The remove icon is only shown while the row is hovered.
             .with_child(RevealOnHot(
                 icons::CLOSE_CIRCLE
@@ -322,7 +404,12 @@ fn queue_list_widget() -> impl Widget<Vector<QueueEntryWithIndex>> {
                     })
                     .with_cursor(Cursor::Pointer),
             ))
-            .padding(theme::grid(1.0))
+            .padding((
+                theme::grid(1.0),
+                theme::grid(1.0),
+                theme::grid(0.75),
+                theme::grid(1.0),
+            ))
             .link()
             .rounded(theme::BUTTON_BORDER_RADIUS);
         HotScope(row)
