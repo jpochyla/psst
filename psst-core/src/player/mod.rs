@@ -123,6 +123,7 @@ impl Player {
             PlayerCommand::ClearQueue => self.queue.clear_user_items(),
             PlayerCommand::AddToQueue { item } => self.queue.add(item),
             PlayerCommand::RemoveFromQueue { item } => self.queue.remove(item),
+            PlayerCommand::MoveInQueue { from, to } => self.queue.move_user_item(from, to),
             PlayerCommand::SetVolume { volume } => self.set_volume(volume),
         }
     }
@@ -447,6 +448,11 @@ pub enum PlayerCommand {
     },
     RemoveFromQueue {
         item: usize,
+    },
+    /// Move the user-queue item at `from` so it ends up at index `to`.
+    MoveInQueue {
+        from: usize,
+        to: usize,
     },
     ClearQueue,
     /// Change playback volume to a value in 0.0..=1.0 range.

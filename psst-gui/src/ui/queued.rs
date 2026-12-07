@@ -8,8 +8,9 @@ use crate::{
 };
 
 use druid::{
+    widget::prelude::*,
     widget::{CrossAxisAlignment, Either, Flex, Label, LineBreaking, List, Scroll},
-    Data, Env, Lens, LensExt, LocalizedString, Menu, MenuItem, Widget, WidgetExt,
+    Data, Lens, LensExt, LocalizedString, Menu, MenuItem, MouseButton, Point, Rect, WidgetExt,
 };
 use druid_shell::Cursor;
 
@@ -35,8 +36,7 @@ fn queue_entries_with_index(entries: Vector<QueueEntry>) -> Vector<QueueEntryWit
 pub fn queue_widget() -> impl Widget<AppState> {
     Either::new(
         |data: &AppState, _env: &Env| {
-            data.config.window_size.width >= 700.0
-                && data.config.show_queue_view
+            data.config.window_size.width >= 700.0 && data.config.show_queue_view
         },
         Flex::column()
             .with_child(queue_header_widget())
@@ -71,9 +71,158 @@ fn queue_header_widget() -> impl Widget<AppState> {
         .background(Border::Bottom.with_color(theme::GREY_500))
 }
 
+/// How far the pointer has to travel before a press turns into a drag.
+const DRAG_THRESHOLD: f64 = 5.0;
+
+struct Drag {
+    /// Index of the entry that was pressed.
+    from: usize,
+    start_y: f64,
+    /// The pointer went past `DRAG_THRESHOLD`, so this is no longer a click.
+    moved: bool,
+    /// The gap the entry would be dropped into, counted from the top.
+    gap: usize,
+    /// The queue changed under the drag, drop nothing.
+    cancelled: bool,
+}
+
+impl Drag {
+    /// Index the entry ends up at, or `None` if dropping would not move it.
+    fn target(&self) -> Option<usize> {
+        let to = if self.gap > self.from {
+            self.gap - 1
+        } else {
+            self.gap
+        };
+        (self.moved && !self.cancelled && to != self.from).then_some(to)
+    }
+}
+
+/// Wraps the list of queue entries and lets them be reordered by dragging.
+/// All the rows have to be of the same height.
+struct Reorder<W> {
+    list: W,
+    drag: Option<Drag>,
+}
+
+impl<W> Reorder<W> {
+    fn new(list: W) -> Self {
+        Self { list, drag: None }
+    }
+}
+
+impl<W: Widget<Vector<QueueEntryWithIndex>>> Widget<Vector<QueueEntryWithIndex>> for Reorder<W> {
+    fn event(
+        &mut self,
+        ctx: &mut EventCtx,
+        event: &Event,
+        data: &mut Vector<QueueEntryWithIndex>,
+        env: &Env,
+    ) {
+        let row_height = ctx.size().height / data.len().max(1) as f64;
+        match event {
+            Event::MouseDown(mouse) if mouse.button == MouseButton::Left && !data.is_empty() => {
+                let from = ((mouse.pos.y / row_height).max(0.0) as usize).min(data.len() - 1);
+                self.drag = Some(Drag {
+                    from,
+                    start_y: mouse.pos.y,
+                    moved: false,
+                    gap: from,
+                    cancelled: false,
+                });
+                // Keep receiving the pointer once it leaves the list.
+                ctx.set_active(true);
+            }
+            Event::MouseMove(mouse) => {
+                if let Some(drag) = &mut self.drag {
+                    let old_target = drag.target();
+                    drag.moved |= (mouse.pos.y - drag.start_y).abs() > DRAG_THRESHOLD;
+                    drag.gap =
+                        ((mouse.pos.y / row_height).round().max(0.0) as usize).min(data.len());
+                    if drag.target() != old_target {
+                        ctx.request_paint();
+                    }
+                }
+            }
+            Event::MouseUp(mouse) if mouse.button == MouseButton::Left => {
+                if let Some(drag) = self.drag.take() {
+                    ctx.set_active(false);
+                    ctx.request_paint();
+                    if let Some(to) = drag.target() {
+                        ctx.submit_command(cmd::MOVE_IN_QUEUE.with((drag.from, to)));
+                    }
+                    if drag.moved {
+                        // This was a drag, not a click.  Release the pressed
+                        // row somewhere it is not hot, so it does not fire.
+                        let mut released = mouse.clone();
+                        released.pos = Point::new(f64::MIN, f64::MIN);
+                        released.window_pos = released.pos;
+                        self.list.event(ctx, &Event::MouseUp(released), data, env);
+                        return;
+                    }
+                }
+            }
+            _ => {}
+        }
+        self.list.event(ctx, event, data, env);
+    }
+
+    fn lifecycle(
+        &mut self,
+        ctx: &mut LifeCycleCtx,
+        event: &LifeCycle,
+        data: &Vector<QueueEntryWithIndex>,
+        env: &Env,
+    ) {
+        self.list.lifecycle(ctx, event, data, env);
+    }
+
+    fn update(
+        &mut self,
+        ctx: &mut UpdateCtx,
+        old_data: &Vector<QueueEntryWithIndex>,
+        data: &Vector<QueueEntryWithIndex>,
+        env: &Env,
+    ) {
+        if !old_data.same(data) {
+            // Indices no longer mean the same, e.g. the next track started.
+            if let Some(drag) = &mut self.drag {
+                drag.cancelled = true;
+                ctx.request_paint();
+            }
+        }
+        self.list.update(ctx, old_data, data, env);
+    }
+
+    fn layout(
+        &mut self,
+        ctx: &mut LayoutCtx,
+        bc: &BoxConstraints,
+        data: &Vector<QueueEntryWithIndex>,
+        env: &Env,
+    ) -> Size {
+        self.list.layout(ctx, bc, data, env)
+    }
+
+    fn paint(&mut self, ctx: &mut PaintCtx, data: &Vector<QueueEntryWithIndex>, env: &Env) {
+        self.list.paint(ctx, data, env);
+
+        // Mark where the dragged entry would land.
+        if let Some(drag) = self.drag.as_ref().filter(|drag| drag.target().is_some()) {
+            const THICKNESS: f64 = 2.0;
+            let size = ctx.size();
+            let row_height = size.height / data.len().max(1) as f64;
+            let y = (drag.gap as f64 * row_height)
+                .clamp(THICKNESS / 2.0, size.height - THICKNESS / 2.0);
+            let line = Rect::new(0.0, y - THICKNESS / 2.0, size.width, y + THICKNESS / 2.0);
+            ctx.fill(line, &env.get(theme::BLUE_100));
+        }
+    }
+}
+
 // Widget for displaying a list of queue entries with index
 fn queue_list_widget() -> impl Widget<Vector<QueueEntryWithIndex>> {
-    List::new(|| {
+    Reorder::new(List::new(|| {
         Flex::row()
             .with_flex_child(
                 Flex::column()
@@ -118,7 +267,7 @@ fn queue_list_widget() -> impl Widget<Vector<QueueEntryWithIndex>> {
             .padding(theme::grid(1.0))
             .link()
             .rounded(theme::BUTTON_BORDER_RADIUS)
-    })
+    }))
     .padding(theme::grid(1.0))
 }
 

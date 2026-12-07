@@ -75,6 +75,14 @@ impl Queue {
         }
     }
 
+    /// Move the user item at `from` so it ends up at index `to`.
+    pub fn move_user_item(&mut self, from: usize, to: usize) {
+        if from < self.user_items.len() && to < self.user_items.len() {
+            let item = self.user_items.remove(from);
+            self.user_items.insert(to, item);
+        }
+    }
+
     /// Returns `true` if the position already points at the item to play, so
     /// the caller must not advance it.
     fn handle_added_queue(&mut self) -> bool {
@@ -294,6 +302,28 @@ mod tests {
         queue.add(item(10));
         queue.remove(5);
         queue.skip_to_place_in_queue(5);
+        queue.skip_to_following();
+        assert_eq!(queue.get_current(), Some(&item(2)));
+    }
+
+    #[test]
+    fn moved_user_items_play_in_the_new_order() {
+        let mut queue = Queue::new();
+        queue.fill(vec![item(1), item(2)], 0);
+        for id in [10, 11, 12] {
+            queue.add(item(id));
+        }
+
+        queue.move_user_item(2, 0);
+        queue.move_user_item(1, 2);
+        // Out of range, ignored.
+        queue.move_user_item(0, 3);
+        queue.move_user_item(3, 0);
+
+        for id in [12, 11, 10] {
+            queue.skip_to_following();
+            assert_eq!(queue.get_current(), Some(&item(id)));
+        }
         queue.skip_to_following();
         assert_eq!(queue.get_current(), Some(&item(2)));
     }

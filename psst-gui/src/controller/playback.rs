@@ -465,6 +465,12 @@ impl PlaybackController {
             item: *item,
         }));
     }
+    fn move_in_queue(&mut self, from: usize, to: usize) {
+        self.send(PlayerEvent::Command(PlayerCommand::MoveInQueue {
+            from,
+            to,
+        }));
+    }
     fn clear_queue(&mut self) {
         self.send(PlayerEvent::Command(PlayerCommand::ClearQueue));
     }
@@ -702,6 +708,17 @@ where
                 data.added_queue.remove(*item);
                 self.remove_from_queue(item);
                 data.info_alert("Track removed from queue.");
+
+                ctx.set_handled();
+            }
+            Event::Command(cmd) if cmd.is(cmd::MOVE_IN_QUEUE) => {
+                let (from, to) = *cmd.get_unchecked(cmd::MOVE_IN_QUEUE);
+                let queue_view = &mut data.added_queue;
+                if from != to && from < queue_view.len() && to < queue_view.len() {
+                    let entry = queue_view.remove(from);
+                    queue_view.insert(to, entry);
+                    self.move_in_queue(from, to);
+                }
 
                 ctx.set_handled();
             }

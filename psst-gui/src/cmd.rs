@@ -71,6 +71,8 @@ pub const SKIP_TO_POSITION: Selector<u64> = Selector::new("app.skip-to-position"
 
 // Queue control
 pub const REMOVE_FROM_QUEUE: Selector<usize> = Selector::new("app.remove-from-queue");
+/// Move the entry at the first index so it ends up at the second.
+pub const MOVE_IN_QUEUE: Selector<(usize, usize)> = Selector::new("app.move-in-queue");
 pub const CLEAR_QUEUE: Selector = Selector::new("app.clear-queue");
 pub const SKIP_TO_PLACE_IN_QUEUE: Selector<usize> = Selector::new("app.skip-to-place-in-queue");
 
