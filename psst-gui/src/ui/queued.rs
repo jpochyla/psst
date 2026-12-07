@@ -59,14 +59,11 @@ pub fn queue_widget() -> impl Widget<AppState> {
 
 // Widget for the queue header
 fn queue_header_widget() -> impl Widget<AppState> {
-    Flex::row()
-        .with_flex_child(
-            Label::new("Queue")
-                .with_font(theme::UI_FONT_MEDIUM)
-                .with_text_size(theme::TEXT_SIZE_LARGE)
-                .center(),
-            0.3,
-        )
+    Label::new("Queue")
+        .with_font(theme::UI_FONT_MEDIUM)
+        .with_text_size(theme::TEXT_SIZE_LARGE)
+        .padding_left(theme::grid(1.0))
+        .align_left()
         .fix_height(32.0)
         .padding(theme::grid(1.0))
         .expand_width()
