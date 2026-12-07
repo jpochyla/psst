@@ -287,8 +287,6 @@ struct FadeRight<W> {
 
 impl<W> FadeRight<W> {
     const FADE_LENGTH: f64 = 12.0;
-    // TEMP: off for a comparison run, set back to `true`.
-    const ENABLED: bool = false;
 
     fn new(inner: W) -> Self {
         Self {
@@ -332,7 +330,7 @@ impl<T: Data, W: Widget<T>> Widget<T> for FadeRight<W> {
             ctx.clip(rect);
             self.inner.paint(ctx, data, env);
         });
-        if Self::ENABLED && self.overflows {
+        if self.overflows {
             // The row is highlighted while hovered, fade into what is there.
             let mut background = env.get(theme::BACKGROUND_DARK);
             if env.get(ROW_HOT) {
