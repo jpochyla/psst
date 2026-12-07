@@ -36,7 +36,9 @@ fn queue_entries_with_index(entries: Vector<QueueEntry>) -> Vector<QueueEntryWit
 pub fn queue_widget() -> impl Widget<AppState> {
     Either::new(
         |data: &AppState, _env: &Env| {
-            data.config.window_size.width >= 700.0 && data.config.show_queue_view
+            data.config.window_size.width >= 700.0
+                && data.config.show_queue_view
+                && !data.added_queue.is_empty()
         },
         Flex::column()
             .with_child(queue_header_widget())
