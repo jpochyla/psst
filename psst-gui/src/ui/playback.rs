@@ -10,7 +10,7 @@ use druid::{
 use itertools::Itertools;
 
 use crate::{
-    cmd::{self, ADD_TO_QUEUE, SHOW_ARTWORK, TOGGLE_LYRICS},
+    cmd::{self, SHOW_ARTWORK, TOGGLE_LYRICS},
     controller::PlaybackController,
     data::{
         AppState, AudioAnalysis, Episode, NowPlaying, Playable, PlayableMatcher, Playback,
@@ -38,9 +38,6 @@ pub fn panel_widget() -> impl Widget<AppState> {
         .with_child(BarLayout::new(item_info, controls))
         .lens(AppState::playback)
         .controller(PlaybackController::new())
-        .on_command(ADD_TO_QUEUE, |_, _, data| {
-            data.info_alert("Track added to queue.")
-        })
         .on_command_async(
             cmd::RESTORE_LAST_TRACK,
             |track_id: TrackId| WebApi::global().get_track(&track_id.0.to_base62()),
@@ -119,7 +116,9 @@ fn playing_item_widget() -> impl Widget<NowPlaying> {
                     .with_spacer(2.0)
                     .with_child(origin)
                     .on_click(|ctx, now_playing, _| {
-                        ctx.submit_command(cmd::NAVIGATE.with(now_playing.origin.to_nav()));
+                        if !matches!(now_playing.origin, PlaybackOrigin::Queue) {
+                            ctx.submit_command(cmd::NAVIGATE.with(now_playing.origin.to_nav()));
+                        }
                     })
                     .context_menu(|now_playing| match &now_playing.item {
                         Playable::Track(track) => {
@@ -188,6 +187,7 @@ fn playback_origin_icon(origin: &PlaybackOrigin) -> &'static SvgIcon {
     match origin {
         PlaybackOrigin::Home => &icons::HOME,
         PlaybackOrigin::Library => &icons::HEART,
+        PlaybackOrigin::Queue => &icons::PLAYLIST,
         PlaybackOrigin::Album { .. } => &icons::ALBUM,
         PlaybackOrigin::Playlist { .. } => &icons::PLAYLIST,
         PlaybackOrigin::Show { .. } => &icons::PODCAST,

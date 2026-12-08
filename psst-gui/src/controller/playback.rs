@@ -73,6 +73,20 @@ fn init_scrobbler_instance(data: &AppState) -> Option<Scrobbler> {
     None
 }
 
+/// Entry for an item the player just started.  One from the user queue leaves
+/// the queue view here.
+fn started_entry(data: &mut AppState, item: ItemId, from_user_queue: bool) -> Option<QueueEntry> {
+    let queue_view = &mut data.added_queue;
+    if from_user_queue
+        && queue_view
+            .front()
+            .is_some_and(|queued| queued.item.id() == item)
+    {
+        return queue_view.pop_front();
+    }
+    data.queued_entry(item, from_user_queue)
+}
+
 impl PlaybackController {
     pub fn new() -> Self {
         Self {
@@ -122,15 +136,30 @@ impl PlaybackController {
         for event in player.receiver() {
             // Forward events that affect the UI state to the UI thread.
             match &event {
-                PlayerEvent::Loading { item } => {
+                PlayerEvent::Loading {
+                    item,
+                    from_user_queue,
+                } => {
                     event_sink
-                        .submit_command(cmd::PLAYBACK_LOADING, item.item_id, widget_id)
+                        .submit_command(
+                            cmd::PLAYBACK_LOADING,
+                            (item.item_id, *from_user_queue),
+                            widget_id,
+                        )
                         .unwrap();
                 }
-                PlayerEvent::Playing { path, position } => {
+                PlayerEvent::Playing {
+                    path,
+                    position,
+                    from_user_queue,
+                } => {
                     let progress = position.to_owned();
                     event_sink
-                        .submit_command(cmd::PLAYBACK_PLAYING, (path.item_id, progress), widget_id)
+                        .submit_command(
+                            cmd::PLAYBACK_PLAYING,
+                            (path.item_id, progress, *from_user_queue),
+                            widget_id,
+                        )
                         .unwrap();
                 }
                 PlayerEvent::Pausing { .. } => {
@@ -426,6 +455,25 @@ impl PlaybackController {
             item: *item,
         }));
     }
+    fn skip_to_place_in_queue(&mut self, item: &usize) {
+        self.send(PlayerEvent::Command(PlayerCommand::SkipToPlaceInQueue {
+            item: *item,
+        }));
+    }
+    fn remove_from_queue(&mut self, item: &usize) {
+        self.send(PlayerEvent::Command(PlayerCommand::RemoveFromQueue {
+            item: *item,
+        }));
+    }
+    fn move_in_queue(&mut self, from: usize, to: usize) {
+        self.send(PlayerEvent::Command(PlayerCommand::MoveInQueue {
+            from,
+            to,
+        }));
+    }
+    fn clear_queue(&mut self) {
+        self.send(PlayerEvent::Command(PlayerCommand::ClearQueue));
+    }
 
     fn set_queue_behavior(&mut self, behavior: QueueBehavior) {
         self.send(PlayerEvent::Command(PlayerCommand::SetQueueBehavior {
@@ -462,10 +510,10 @@ where
                 ctx.request_focus();
             }
             Event::Command(cmd) if cmd.is(cmd::PLAYBACK_LOADING) => {
-                let item = cmd.get_unchecked(cmd::PLAYBACK_LOADING);
+                let (item, from_user_queue) = cmd.get_unchecked(cmd::PLAYBACK_LOADING);
                 self.restored = false;
 
-                if let Some(queued) = data.queued_entry(*item) {
+                if let Some(queued) = started_entry(data, *item, *from_user_queue) {
                     data.loading_playback(queued.item, queued.origin);
                     self.update_media_control_playback(&data.playback);
                     self.update_media_control_metadata(&data.playback);
@@ -475,7 +523,20 @@ where
                 ctx.set_handled();
             }
             Event::Command(cmd) if cmd.is(cmd::PLAYBACK_PLAYING) => {
-                let (item, progress) = cmd.get_unchecked(cmd::PLAYBACK_PLAYING);
+                let (item, progress, from_user_queue) = cmd.get_unchecked(cmd::PLAYBACK_PLAYING);
+
+                // Usually the item was announced as loading, and the entry is
+                // known from then.  A preloaded item starts playing right away.
+                let loading = match (&data.playback.state, &data.playback.now_playing) {
+                    (PlaybackState::Loading, Some(loading)) if loading.item.id() == *item => {
+                        Some(QueueEntry {
+                            item: loading.item.clone(),
+                            origin: loading.origin.clone(),
+                        })
+                    }
+                    _ => None,
+                };
+                let queued = loading.or_else(|| started_entry(data, *item, *from_user_queue));
 
                 // The player always starts at the beginning, so a restored
                 // item is moved to where it was left once it plays.
@@ -491,7 +552,7 @@ where
                 self.has_scrobbled = false;
                 self.report_now_playing(&data.playback);
 
-                if let Some(queued) = data.queued_entry(*item) {
+                if let Some(queued) = queued {
                     data.start_playback(queued.item, queued.origin, progress);
                     self.update_media_control_playback(&data.playback);
                     self.update_media_control_metadata(&data.playback);
@@ -595,6 +656,7 @@ where
 
                 self.add_to_queue(item);
                 data.add_queued_entry(entry.clone());
+                data.info_alert("Track added to queue.");
                 ctx.set_handled();
             }
             Event::Command(cmd) if cmd.is(cmd::PLAY_QUEUE_BEHAVIOR) => {
@@ -612,6 +674,58 @@ where
                     self.seek(position);
                 }
                 ctx.set_handled();
+            }
+            Event::Command(cmd) if cmd.is(cmd::SKIP_TO_PLACE_IN_QUEUE) => {
+                let track_pos = *cmd.get_unchecked(cmd::SKIP_TO_PLACE_IN_QUEUE);
+                let queue_view = &mut data.added_queue;
+                let only_queued_items = data.playback.queue.len() <= 1
+                    && data
+                        .playback
+                        .queue
+                        .iter()
+                        .all(|queued| matches!(queued.origin, PlaybackOrigin::Queue));
+
+                if let Some(clicked) = queue_view.get(track_pos).cloned() {
+                    if only_queued_items {
+                        // Nothing to return to afterwards, play the entry on its own.
+                        *queue_view = queue_view.split_off(track_pos + 1);
+                        data.playback.queue.clear();
+                        data.playback.queue.push_back(clicked);
+                        self.skip_to_place_in_queue(&(track_pos + 1));
+                        self.play(&data.playback.queue, 0);
+                    } else if data.playback.now_playing.is_some() {
+                        // Drop the entries before it and let the player move on to it.
+                        *queue_view = queue_view.split_off(track_pos);
+                        self.skip_to_place_in_queue(&track_pos);
+                        self.next();
+                    }
+                }
+
+                ctx.set_handled();
+            }
+            Event::Command(cmd) if cmd.is(cmd::REMOVE_FROM_QUEUE) => {
+                let item = cmd.get_unchecked(cmd::REMOVE_FROM_QUEUE);
+                data.added_queue.remove(*item);
+                self.remove_from_queue(item);
+                data.info_alert("Track removed from queue.");
+
+                ctx.set_handled();
+            }
+            Event::Command(cmd) if cmd.is(cmd::MOVE_IN_QUEUE) => {
+                let (from, to) = *cmd.get_unchecked(cmd::MOVE_IN_QUEUE);
+                let queue_view = &mut data.added_queue;
+                if from != to && from < queue_view.len() && to < queue_view.len() {
+                    let entry = queue_view.remove(from);
+                    queue_view.insert(to, entry);
+                    self.move_in_queue(from, to);
+                }
+
+                ctx.set_handled();
+            }
+            Event::Command(cmd) if cmd.is(cmd::CLEAR_QUEUE) => {
+                data.added_queue.clear();
+                self.clear_queue();
+                data.info_alert("Tracks cleared from queue.");
             }
             Event::Command(cmd) if cmd.is(cmd::SKIP_TO_POSITION) => {
                 let location = cmd.get_unchecked(cmd::SKIP_TO_POSITION);

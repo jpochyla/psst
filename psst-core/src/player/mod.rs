@@ -119,7 +119,11 @@ impl Player {
             PlayerCommand::Seek { position } => self.seek(position),
             PlayerCommand::Configure { config } => self.configure(config),
             PlayerCommand::SetQueueBehavior { behavior } => self.queue.set_behaviour(behavior),
+            PlayerCommand::SkipToPlaceInQueue { item } => self.queue.skip_to_place_in_queue(item),
+            PlayerCommand::ClearQueue => self.queue.clear_user_items(),
             PlayerCommand::AddToQueue { item } => self.queue.add(item),
+            PlayerCommand::RemoveFromQueue { item } => self.queue.remove(item),
+            PlayerCommand::MoveInQueue { from, to } => self.queue.move_user_item(from, to),
             PlayerCommand::SetVolume { volume } => self.set_volume(volume),
         }
     }
@@ -258,7 +262,12 @@ impl Player {
             }
         };
 
-        self.sender.send(PlayerEvent::Loading { item }).unwrap();
+        self.sender
+            .send(PlayerEvent::Loading {
+                item,
+                from_user_queue: self.queue.is_playing_user_item(),
+            })
+            .unwrap();
         self.state = PlayerState::Loading {
             item,
             _loading_handle: loading_handle,
@@ -299,7 +308,11 @@ impl Player {
         self.playback_mgr.play(loaded_item);
         self.state = PlayerState::Playing { path, position };
         self.sender
-            .send(PlayerEvent::Playing { path, position })
+            .send(PlayerEvent::Playing {
+                path,
+                position,
+                from_user_queue: self.queue.is_playing_user_item(),
+            })
             .unwrap();
     }
 
@@ -427,9 +440,21 @@ pub enum PlayerCommand {
     SetQueueBehavior {
         behavior: QueueBehavior,
     },
+    SkipToPlaceInQueue {
+        item: usize,
+    },
     AddToQueue {
         item: PlaybackItem,
     },
+    RemoveFromQueue {
+        item: usize,
+    },
+    /// Move the user-queue item at `from` so it ends up at index `to`.
+    MoveInQueue {
+        from: usize,
+        to: usize,
+    },
+    ClearQueue,
     /// Change playback volume to a value in 0.0..=1.0 range.
     SetVolume {
         volume: f64,
@@ -441,6 +466,8 @@ pub enum PlayerEvent {
     /// Track has started loading.  `Loaded` follows.
     Loading {
         item: PlaybackItem,
+        /// The item comes from the user's "add to queue" list.
+        from_user_queue: bool,
     },
     /// Track loading either succeeded or failed.  `Playing` follows in case of
     /// success.
@@ -458,6 +485,8 @@ pub enum PlayerEvent {
     Playing {
         path: MediaPath,
         position: Duration,
+        /// The item comes from the user's "add to queue" list.
+        from_user_queue: bool,
     },
     /// Player is in a paused state.  `Resuming` might follow.
     Pausing {
