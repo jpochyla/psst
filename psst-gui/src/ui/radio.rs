@@ -76,7 +76,10 @@ fn seed_widget() -> impl Widget<Arc<Track>> {
             .with_child(Either::new(
                 |(_, is_last): &(ArtistLink, bool), _| *is_last,
                 Empty,
-                Label::new(",").padding_right(theme::grid(0.5)),
+                // Pull the comma over the label margins, right after the name.
+                Label::new(",")
+                    .with_font(theme::UI_FONT_MEDIUM)
+                    .padding((-4.0, 0.0, 0.0, 0.0)),
             ))
     })
     .horizontal()
