@@ -94,7 +94,12 @@ impl Drag {
         } else {
             self.gap
         };
-        (self.moved && !self.cancelled && to != self.from).then_some(to)
+        (self.is_dragging() && to != self.from).then_some(to)
+    }
+
+    /// The entry has been picked up and can still be dropped.
+    fn is_dragging(&self) -> bool {
+        self.moved && !self.cancelled
     }
 }
 
@@ -136,17 +141,25 @@ impl<W: Widget<Vector<QueueEntryWithIndex>>> Widget<Vector<QueueEntryWithIndex>>
             Event::MouseMove(mouse) => {
                 if let Some(drag) = &mut self.drag {
                     let old_target = drag.target();
+                    let was_dragging = drag.is_dragging();
                     drag.moved |= (mouse.pos.y - drag.start_y).abs() > DRAG_THRESHOLD;
                     drag.gap =
                         ((mouse.pos.y / row_height).round().max(0.0) as usize).min(data.len());
-                    if drag.target() != old_target {
+                    if drag.target() != old_target || drag.is_dragging() != was_dragging {
                         ctx.request_paint();
+                    }
+                    if drag.is_dragging() {
+                        // There is no grabbing hand that works on all platforms.
+                        ctx.override_cursor(&Cursor::ResizeUpDown);
+                    } else {
+                        ctx.clear_cursor();
                     }
                 }
             }
             Event::MouseUp(mouse) if mouse.button == MouseButton::Left => {
                 if let Some(drag) = self.drag.take() {
                     ctx.set_active(false);
+                    ctx.clear_cursor();
                     ctx.request_paint();
                     if let Some(to) = drag.target() {
                         ctx.submit_command(cmd::MOVE_IN_QUEUE.with((drag.from, to)));
@@ -184,7 +197,13 @@ impl<W: Widget<Vector<QueueEntryWithIndex>>> Widget<Vector<QueueEntryWithIndex>>
         data: &Vector<QueueEntryWithIndex>,
         env: &Env,
     ) {
-        if !old_data.same(data) {
+        // The entries are rebuilt on every app update, so `same` is always false.
+        let reordered = old_data.len() != data.len()
+            || old_data
+                .iter()
+                .zip(data.iter())
+                .any(|(old, new)| old.entry.item.id() != new.entry.item.id());
+        if reordered {
             // Indices no longer mean the same, e.g. the next track started.
             if let Some(drag) = &mut self.drag {
                 drag.cancelled = true;
@@ -207,11 +226,19 @@ impl<W: Widget<Vector<QueueEntryWithIndex>>> Widget<Vector<QueueEntryWithIndex>>
     fn paint(&mut self, ctx: &mut PaintCtx, data: &Vector<QueueEntryWithIndex>, env: &Env) {
         self.list.paint(ctx, data, env);
 
+        let size = ctx.size();
+        let row_height = size.height / data.len().max(1) as f64;
+
+        // Dim the entry that is being dragged.
+        if let Some(drag) = self.drag.as_ref().filter(|drag| drag.is_dragging()) {
+            let top = drag.from as f64 * row_height;
+            let row = Rect::new(0.0, top, size.width, top + row_height);
+            ctx.fill(row, &env.get(theme::BACKGROUND_DARK).with_alpha(0.6));
+        }
+
         // Mark where the dragged entry would land.
         if let Some(drag) = self.drag.as_ref().filter(|drag| drag.target().is_some()) {
             const THICKNESS: f64 = 2.0;
-            let size = ctx.size();
-            let row_height = size.height / data.len().max(1) as f64;
             let y = (drag.gap as f64 * row_height)
                 .clamp(THICKNESS / 2.0, size.height - THICKNESS / 2.0);
             let line = Rect::new(0.0, y - THICKNESS / 2.0, size.width, y + THICKNESS / 2.0);
