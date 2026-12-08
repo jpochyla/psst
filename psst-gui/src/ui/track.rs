@@ -14,7 +14,7 @@ use crate::{
     cmd,
     data::{
         AppState, Library, Nav, Playable, PlaybackOrigin, PlaylistAddTrack, PlaylistRemoveTrack,
-        QueueEntry, RecommendationsRequest, Track,
+        QueueEntry, Track,
     },
     ui::playlist,
     widget::{fill_between::FillBetween, icons, Empty, MyWidgetExt, RemoteImage},
@@ -278,12 +278,9 @@ pub fn track_menu(
 
     menu = menu.entry(
         MenuItem::new(
-            LocalizedString::new("menu-item-show-recommended")
-                .with_placeholder("Show Similar Tracks"),
+            LocalizedString::new("menu-item-song-radio").with_placeholder("Go to Song Radio"),
         )
-        .command(cmd::NAVIGATE.with(Nav::Recommendations(Arc::new(
-            RecommendationsRequest::for_track(track.id),
-        )))),
+        .command(cmd::NAVIGATE.with(Nav::SongRadio(track.id))),
     );
 
     menu = menu.entry(
