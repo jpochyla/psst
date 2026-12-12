@@ -8,6 +8,8 @@ use druid::{
     Data, Env, Insets, Lens, LensExt, RenderContext, Selector, Widget, WidgetExt,
 };
 
+use druid_shell::Cursor;
+
 use crate::{
     cmd,
     controller::InputController,
@@ -88,6 +90,7 @@ fn topic_button(label: &str, topic: Option<SearchTopic>) -> impl Widget<AppState
             },
         ))
         .link()
+        .with_cursor(Cursor::Pointer)
         .on_click(move |ctx, _, _| {
             ctx.submit_command(SET_TOPIC.with(topic));
         })
