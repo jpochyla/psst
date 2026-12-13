@@ -507,8 +507,8 @@ fn volume_slider() -> impl Widget<AppState> {
 }
 
 fn topbar_sort_widget() -> impl Widget<AppState> {
-    let up_icon = icons::UP.scale((10.0, theme::grid(2.0)));
-    let down_icon = icons::DOWN.scale((10.0, theme::grid(2.0)));
+    let up_icon = icons::SORT_ASCENDING.scale((10.0, theme::grid(2.0)));
+    let down_icon = icons::SORT_DESCENDING.scale((10.0, theme::grid(2.0)));
 
     let ascending_icon = up_icon
         .padding(theme::grid(1.0))
