@@ -26,6 +26,7 @@ pub enum Error {
     OAuthError(String),
     OAuthInvalidGrant,
     AudioKeyRejected,
+    SoloistError(String),
 }
 
 impl error::Error for Error {}
@@ -71,6 +72,7 @@ impl fmt::Display for Error {
             Self::OAuthError(msg) => write!(f, "OAuth error: {msg}"),
             Self::OAuthInvalidGrant => write!(f, "Spotify login expired, please log in again"),
             Self::AudioKeyRejected => write!(f, "Spotify refused the audio key for this track"),
+            Self::SoloistError(msg) => f.write_str(msg),
         }
     }
 }

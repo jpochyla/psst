@@ -30,6 +30,8 @@ serde = { version = "1.0.210", features = ["derive"] }
 serde_json = { version = "1.0.132" }
 socks = { version = "0.3.4" }
 tempfile = { version = "3.13.0" }
+tungstenite = { version = "0.24.0", default-features = false, features = ["handshake"] }
+libc = { version = "0.2.175" }
 rustfm-scrobble = "1.1.1"
 ureq = { version = "3.0.11", features = ["json"] }
 url = { version = "2.5.2" }
