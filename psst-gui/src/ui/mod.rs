@@ -306,7 +306,13 @@ fn alert_widget() -> impl Widget<AppState> {
                 .with_font(theme::UI_FONT_MEDIUM),
             )
             .with_default_spacer()
-            .with_flex_child(Label::raw().lens(Alert::message), 1.0)
+            .with_flex_child(
+                Label::raw()
+                    .with_line_break_mode(LineBreaking::WordWrap)
+                    .lens(Alert::message)
+                    .expand_width(),
+                1.0,
+            )
             .padding(theme::grid(2.0))
             .background(BG)
             .env_scope(|env, alert: &Alert| {
