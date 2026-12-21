@@ -5,7 +5,7 @@ use std::{
     time::Duration,
 };
 
-use crossbeam_channel::Sender;
+use crossbeam_channel::{Receiver, Sender};
 use druid::{
     im::Vector,
     widget::{prelude::*, Controller},
@@ -18,8 +18,11 @@ use psst_core::{
     error::Error,
     item_id::{ItemId, ItemIdType},
     lastfm::LastFmClient,
-    player::{item::PlaybackItem, PlaybackConfig, Player, PlayerCommand, PlayerEvent},
-    session::SessionService,
+    player::{
+        item::PlaybackItem,
+        soloist::{SoloistPlayer, SoloistStatus},
+        Player, PlayerCommand, PlayerEvent,
+    },
 };
 use rustfm_scrobble::Scrobbler;
 use souvlaki::{
@@ -91,38 +94,83 @@ impl PlaybackController {
         }
     }
 
-    fn open_audio_output_and_start_threads(
+    /// Start the player, replacing one that is already running.
+    fn start_player(
         &mut self,
-        session: SessionService,
-        config: PlaybackConfig,
+        data: &AppState,
         event_sink: ExtEventSink,
         widget_id: WidgetId,
-        #[allow(unused_variables)] window: &WindowHandle,
+        window: &WindowHandle,
     ) {
-        let output = DefaultAudioOutput::open().unwrap();
-        let cache_dir = Config::cache_dir().unwrap();
-        let proxy_url = Config::proxy();
-        let player = Player::new(
-            session.clone(),
-            Cdn::new(session, proxy_url.as_deref()).unwrap(),
-            Cache::new(cache_dir).unwrap(),
-            config,
-            &output,
-        );
+        self.shut_down_player();
 
-        self.media_controls = Self::create_media_controls(player.sender(), window)
+        let sender = if let Some(mut config) = data.config.soloist() {
+            log::info!("playing through Spotify Soloist");
+            config.volume = data.playback.volume;
+            let mut player = SoloistPlayer::new(config);
+            let (sender, receiver) = (player.sender(), player.receiver());
+            self.thread = Some(thread::spawn(move || {
+                Self::service_events(
+                    receiver,
+                    |event| player.handle(event),
+                    event_sink,
+                    widget_id,
+                );
+            }));
+            sender
+        } else {
+            let output = DefaultAudioOutput::open().unwrap();
+            let cache_dir = Config::cache_dir().unwrap();
+            let proxy_url = Config::proxy();
+            let mut player = Player::new(
+                data.session.clone(),
+                Cdn::new(data.session.clone(), proxy_url.as_deref()).unwrap(),
+                Cache::new(cache_dir).unwrap(),
+                data.config.playback(),
+                &output,
+            );
+            self.output.replace(output);
+            let (sender, receiver) = (player.sender(), player.receiver());
+            self.thread = Some(thread::spawn(move || {
+                Self::service_events(
+                    receiver,
+                    |event| player.handle(event),
+                    event_sink,
+                    widget_id,
+                );
+            }));
+            sender
+        };
+
+        self.media_controls = Self::create_media_controls(sender.clone(), window)
             .map_err(|err| log::error!("failed to connect to media control interface: {err:?}"))
             .ok();
+        self.sender = Some(sender);
 
-        self.sender = Some(player.sender());
-        self.thread = Some(thread::spawn(move || {
-            Self::service_events(player, event_sink, widget_id);
-        }));
-        self.output.replace(output);
+        // Initialize values loaded from the config.
+        self.set_volume(data.playback.volume);
+        self.set_queue_behavior(data.playback.queue_behavior);
     }
 
-    fn service_events(mut player: Player, event_sink: ExtEventSink, widget_id: WidgetId) {
-        for event in player.receiver() {
+    fn shut_down_player(&mut self) {
+        // The controls keep sending to the old player.
+        self.media_controls.take();
+        self.stop();
+        self.send(PlayerEvent::Shutdown);
+        self.sender.take();
+        if let Some(thread) = self.thread.take() {
+            thread.join().ok();
+        }
+        self.output.take();
+    }
+
+    fn service_events(
+        receiver: Receiver<PlayerEvent>,
+        mut handle: impl FnMut(PlayerEvent),
+        event_sink: ExtEventSink,
+        widget_id: WidgetId,
+    ) {
+        for event in receiver {
             // Forward events that affect the UI state to the UI thread.
             match &event {
                 PlayerEvent::Loading { item } => {
@@ -181,11 +229,22 @@ impl PlaybackController {
                         .submit_command(cmd::PLAYBACK_LOAD_FAILED, err.to_string(), widget_id)
                         .unwrap();
                 }
+                PlayerEvent::SoloistStatus(status) => {
+                    event_sink
+                        .submit_command(cmd::PLAYBACK_SOLOIST_STATUS, status.clone(), widget_id)
+                        .unwrap();
+                }
+                PlayerEvent::Shutdown => {
+                    event_sink
+                        .submit_command(cmd::PLAYBACK_STOPPED, (), widget_id)
+                        .unwrap();
+                    break;
+                }
                 _ => {}
             }
 
             // Let the player react to its internal events.
-            player.handle(event);
+            handle(event);
         }
     }
 
@@ -607,6 +666,30 @@ where
                 data.error_alert(cmd.get_unchecked(cmd::PLAYBACK_LOAD_FAILED));
                 ctx.set_handled();
             }
+            Event::Command(cmd) if cmd.is(cmd::PLAYBACK_SOLOIST_STATUS) => {
+                let status = cmd.get_unchecked(cmd::PLAYBACK_SOLOIST_STATUS);
+                let previous =
+                    mem::replace(&mut data.preferences.soloist.status, status.to_string());
+                match status {
+                    SoloistStatus::NeedsPairing => data.info_alert(status),
+                    SoloistStatus::Failed(_) => data.error_alert(status),
+                    // Only news right after pairing.
+                    SoloistStatus::Ready if previous == SoloistStatus::NeedsPairing.to_string() => {
+                        data.info_alert(status)
+                    }
+                    SoloistStatus::Starting | SoloistStatus::Ready => {}
+                }
+                ctx.set_handled();
+            }
+            Event::Command(cmd) if cmd.is(cmd::PLAYBACK_RESTART_PLAYER) => {
+                self.start_player(
+                    data,
+                    ctx.get_external_handle(),
+                    ctx.widget_id(),
+                    ctx.window(),
+                );
+                ctx.set_handled();
+            }
             Event::Command(cmd) if cmd.is(cmd::PLAYBACK_UNPLAYABLE) => {
                 let item_id = *cmd.get_unchecked(cmd::PLAYBACK_UNPLAYABLE);
                 if item_id.id_type == ItemIdType::Track {
@@ -751,17 +834,12 @@ where
         env: &Env,
     ) {
         if let LifeCycle::WidgetAdded = event {
-            self.open_audio_output_and_start_threads(
-                data.session.clone(),
-                data.config.playback(),
+            self.start_player(
+                data,
                 ctx.get_external_handle(),
                 ctx.widget_id(),
                 ctx.window(),
             );
-
-            // Initialize values loaded from the config.
-            self.set_volume(data.playback.volume);
-            self.set_queue_behavior(data.playback.queue_behavior);
 
             if let Some(track_id) = data.config.last_track {
                 ctx.submit_command(cmd::RESTORE_LAST_TRACK.with(track_id));
@@ -788,6 +866,15 @@ where
         data: &AppState,
         env: &Env,
     ) {
+        if old_data.config.soloist_api_key != data.config.soloist_api_key {
+            self.start_player(
+                data,
+                ctx.get_external_handle(),
+                ctx.widget_id(),
+                ctx.window(),
+            );
+        }
+
         if !old_data.playback.volume.same(&data.playback.volume) {
             self.set_volume(data.playback.volume);
         }

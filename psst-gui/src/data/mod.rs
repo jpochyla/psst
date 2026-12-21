@@ -37,7 +37,10 @@ pub use crate::data::{
     artist::{
         Artist, ArtistAlbums, ArtistDetail, ArtistInfo, ArtistLink, ArtistOverview, ArtistStats,
     },
-    config::{AudioQuality, Authentication, Config, Preferences, PreferencesTab, Theme},
+    config::{
+        AudioQuality, Authentication, Config, Preferences, PreferencesTab, SoloistPreferences,
+        Theme,
+    },
     ctx::Ctx,
     find::{FindQuery, Finder, MatchFindQuery},
     nav::{Nav, Route, SpotifyUrl},
@@ -121,6 +124,7 @@ impl AppState {
                 cache_size: Promise::Empty,
                 auth: Authentication::new(),
                 lastfm_auth_result: None,
+                soloist: SoloistPreferences::default(),
             },
             playback,
             added_queue: Vector::new(),

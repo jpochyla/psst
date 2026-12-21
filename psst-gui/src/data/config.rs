@@ -15,7 +15,7 @@ use psst_core::{
     cache::{mkdir_if_not_exists, CacheHandle},
     connection::Credentials,
     oauth::WebApiToken,
-    player::PlaybackConfig,
+    player::{soloist::SoloistConfig, PlaybackConfig},
     session::{SessionConfig, SessionConnection},
 };
 use serde::{Deserialize, Serialize};
@@ -31,6 +31,16 @@ pub struct Preferences {
     pub cache_size: Promise<u64, (), ()>,
     pub auth: Authentication,
     pub lastfm_auth_result: Option<String>,
+    pub soloist: SoloistPreferences,
+}
+
+#[derive(Clone, Debug, Default, Data, Lens)]
+pub struct SoloistPreferences {
+    pub api_key_input: String,
+    /// What Soloist is up to, for the user.
+    pub status: String,
+    /// Resolves to the installed version.
+    pub install: Promise<String, (), String>,
 }
 
 impl Preferences {
@@ -39,6 +49,8 @@ impl Preferences {
         self.auth.result.clear();
         self.auth.lastfm_api_key_input.clear();
         self.auth.lastfm_api_secret_input.clear();
+        self.soloist.api_key_input.clear();
+        self.soloist.install.clear();
     }
 
     pub fn measure_cache_usage() -> Option<u64> {
@@ -136,6 +148,9 @@ pub struct Config {
     /// User-provided Spotify Developer Client ID for Web API calls.
     /// Register one at https://developer.spotify.com/dashboard
     pub webapi_client_id: Option<String>,
+    /// The user's own key for Spotify Soloist, which plays the audio if set.
+    /// Generate one at https://developer.spotify.com/dashboard/soloist
+    pub soloist_api_key: Option<String>,
     /// Cached Web API OAuth token (access + refresh + expiry).
     #[data(ignore)]
     webapi_token: Option<WebApiToken>,
@@ -176,6 +191,7 @@ impl Default for Config {
             lastfm_api_secret: None,
             lastfm_enable: false,
             webapi_client_id: None,
+            soloist_api_key: None,
             webapi_token: None,
         }
     }
@@ -281,6 +297,20 @@ impl Config {
             bitrate: self.audio_quality.as_bitrate(),
             ..PlaybackConfig::default()
         }
+    }
+
+    /// Settings for playing through Soloist, if the user wants to.
+    pub fn soloist(&self) -> Option<SoloistConfig> {
+        Some(SoloistConfig {
+            api_key: self.soloist_api_key.clone()?,
+            root: Self::soloist_dir()?,
+            cache_dir: Self::cache_dir()?.join("soloist"),
+            volume: self.volume,
+        })
+    }
+
+    pub fn soloist_dir() -> Option<PathBuf> {
+        Self::config_dir().map(|dir| dir.join("soloist"))
     }
 
     pub fn proxy() -> Option<String> {

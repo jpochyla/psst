@@ -1,6 +1,10 @@
 use crate::data::{AutoplayRequest, Playable, Track, TrackId};
 use druid::{im::Vector, Selector, WidgetId};
-use psst_core::{item_id::ItemId, oauth::WebApiToken, player::item::PlaybackItem};
+use psst_core::{
+    item_id::ItemId,
+    oauth::WebApiToken,
+    player::{item::PlaybackItem, soloist::SoloistStatus},
+};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -53,6 +57,10 @@ pub const AUTOPLAY_FETCH: Selector<AutoplayRequest> = Selector::new("app.autopla
 pub const AUTOPLAY_LOADED: Selector<Vector<Arc<Track>>> = Selector::new("app.autoplay-loaded");
 pub const PLAYBACK_LOAD_FAILED: Selector<String> = Selector::new("app.playback-load-failed");
 pub const PLAYBACK_UNPLAYABLE: Selector<ItemId> = Selector::new("app.playback-unplayable");
+pub const PLAYBACK_SOLOIST_STATUS: Selector<SoloistStatus> =
+    Selector::new("app.playback-soloist-status");
+/// Start the player anew, e.g. with another Soloist.
+pub const PLAYBACK_RESTART_PLAYER: Selector = Selector::new("app.playback-restart-player");
 
 // Playback restore
 pub const RESTORE_LAST_TRACK: Selector<TrackId> = Selector::new("app.restore-last-track");
