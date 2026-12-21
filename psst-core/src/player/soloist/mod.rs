@@ -49,6 +49,9 @@ const OVERDUE_AFTER_END: Duration = Duration::from_secs(3);
 const ASK_FOR_STATE_AFTER: Duration = Duration::from_secs(2);
 const LOADING_TIMEOUT: Duration = Duration::from_secs(15);
 
+/// Soloist says that it is logged out until it has restored its session.
+const TICKS_TO_RESTORE_SESSION: usize = 5;
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SoloistStatus {
     Starting,
@@ -90,6 +93,8 @@ pub struct SoloistPlayer {
     soloist: Option<Sender<Command>>,
     connection: Option<JoinHandle<()>>,
     status: SoloistStatus,
+    /// Seconds since Soloist has started without being logged in.
+    ticks_logged_out: usize,
     /// Whether Soloist is the device that plays.  Otherwise its commands
     /// control another device, e.g. the phone.
     is_active: bool,
@@ -147,6 +152,7 @@ impl SoloistPlayer {
             soloist: Some(soloist),
             connection: None,
             status: SoloistStatus::Starting,
+            ticks_logged_out: 0,
             is_active: false,
             state: State::Stopped,
             clock: Clock::stopped_at(Duration::ZERO),
@@ -214,7 +220,10 @@ impl SoloistPlayer {
 
     fn handle_soloist(&mut self, event: SoloistEvent) {
         match event {
-            SoloistEvent::Starting => self.set_status(SoloistStatus::Starting),
+            SoloistEvent::Starting => {
+                self.ticks_logged_out = 0;
+                self.set_status(SoloistStatus::Starting);
+            }
             SoloistEvent::Failed(reason) => self.set_status(SoloistStatus::Failed(reason)),
             SoloistEvent::Message(message) => self.handle_message(message),
             SoloistEvent::Tick => self.handle_tick(),
@@ -223,11 +232,14 @@ impl SoloistPlayer {
 
     fn handle_message(&mut self, message: Message) {
         match message {
-            Message::AuthState { logged_in } => self.set_status(if logged_in {
-                SoloistStatus::Ready
-            } else {
-                SoloistStatus::NeedsPairing
-            }),
+            Message::AuthState { logged_in: true } => self.set_status(SoloistStatus::Ready),
+            Message::AuthState { logged_in: false } => {
+                let may_be_restoring = self.status == SoloistStatus::Starting
+                    && self.ticks_logged_out < TICKS_TO_RESTORE_SESSION;
+                if !may_be_restoring {
+                    self.set_status(SoloistStatus::NeedsPairing);
+                }
+            }
             Message::PlaybackState {
                 status,
                 item,
@@ -449,7 +461,8 @@ impl SoloistPlayer {
             }
             _ => {}
         }
-        if self.status == SoloistStatus::NeedsPairing {
+        if let SoloistStatus::Starting | SoloistStatus::NeedsPairing = self.status {
+            self.ticks_logged_out += 1;
             self.send(Command::GetAuthState);
         }
     }

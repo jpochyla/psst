@@ -122,8 +122,22 @@ fn enqueue(id: u128) -> Command {
 }
 
 #[test]
+fn waits_for_the_session_to_be_restored() {
+    let mut fixture = Fixture::new();
+    fixture.tell(json!({"type": "auth_state", "logged_in": false}));
+    fixture.soloist(SoloistEvent::Tick);
+    assert_eq!(fixture.commands(), [Command::GetAuthState]);
+    fixture.tell(json!({"type": "auth_state", "logged_in": true}));
+    assert_eq!(fixture.events(), ["Ready"]);
+}
+
+#[test]
 fn starts_the_waiting_track_once_paired() {
     let mut fixture = Fixture::new();
+    for _ in 0..TICKS_TO_RESTORE_SESSION {
+        fixture.soloist(SoloistEvent::Tick);
+    }
+    fixture.commands();
     fixture.tell(json!({"type": "auth_state", "logged_in": false}));
     fixture.load(&[track(1), track(2)], 1);
     assert_eq!(fixture.commands(), [Command::Wake]);
