@@ -54,6 +54,7 @@ pub struct Player {
     audio_output_sink: DefaultAudioSink,
     playback_mgr: PlaybackManager,
     consecutive_loading_failures: usize,
+    queue_ending_reported: Option<PlaybackItem>,
 }
 
 impl Player {
@@ -78,6 +79,7 @@ impl Player {
             preload: PreloadState::None,
             queue: Queue::new(),
             consecutive_loading_failures: 0,
+            queue_ending_reported: None,
         }
     }
 
@@ -101,6 +103,7 @@ impl Player {
             | PlayerEvent::Pausing { .. }
             | PlayerEvent::Resuming { .. }
             | PlayerEvent::Stopped
+            | PlayerEvent::QueueEnding
             | PlayerEvent::Blocked { .. } => {}
         };
     }
@@ -120,6 +123,7 @@ impl Player {
             PlayerCommand::Configure { config } => self.configure(config),
             PlayerCommand::SetQueueBehavior { behavior } => self.queue.set_behaviour(behavior),
             PlayerCommand::AddToQueue { item } => self.queue.add(item),
+            PlayerCommand::ExtendQueue { items } => self.queue.extend(items),
             PlayerCommand::SetVolume { volume } => self.set_volume(volume),
         }
     }
@@ -196,6 +200,13 @@ impl Player {
             if let Some(&item_to_preload) = self.queue.get_following() {
                 self.preload(item_to_preload);
             }
+            if !self.queue.has_following() {
+                let current = self.queue.get_current().copied();
+                if current.is_some() && self.queue_ending_reported != current {
+                    self.queue_ending_reported = current;
+                    self.sender.send(PlayerEvent::QueueEnding).unwrap();
+                }
+            }
         }
     }
 
@@ -221,6 +232,7 @@ impl Player {
         // Make sure to stop the sink, so any current audio source is cleared and the
         // playback stopped.
         self.audio_output_sink.stop();
+        self.queue_ending_reported = None;
 
         // Check if the item is already in the preloader state.
         let loading_handle = match mem::replace(&mut self.preload, PreloadState::None) {
@@ -430,6 +442,10 @@ pub enum PlayerCommand {
     AddToQueue {
         item: PlaybackItem,
     },
+    /// Append items to the end of the queue without interrupting playback.
+    ExtendQueue {
+        items: Vec<PlaybackItem>,
+    },
     /// Change playback volume to a value in 0.0..=1.0 range.
     SetVolume {
         volume: f64,
@@ -482,6 +498,8 @@ pub enum PlayerEvent {
     /// Player has finished playing a track.  `Loading` or `Playing` might
     /// follow if the queue is not empty, `Stopped` will follow if it is.
     EndOfTrack,
+    /// The current item is the last one in the queue and is about to end.
+    QueueEnding,
     /// The queue is empty.
     Stopped,
 }

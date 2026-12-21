@@ -202,6 +202,17 @@ fn general_tab_widget() -> impl Widget<AppState> {
 
     col = col.with_spacer(theme::grid(3.0));
 
+    // Player
+    col = col
+        .with_child(Label::new("Player").with_font(theme::UI_FONT_MEDIUM))
+        .with_spacer(theme::grid(2.0))
+        .with_child(
+            Checkbox::new("Autoplay similar tracks when the queue ends")
+                .lens(AppState::config.then(Config::autoplay)),
+        );
+
+    col = col.with_spacer(theme::grid(3.0));
+
     // Audio quality
     col = col
         .with_child(Label::new("Audio quality").with_font(theme::UI_FONT_MEDIUM))

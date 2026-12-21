@@ -42,8 +42,8 @@ pub use crate::data::{
     find::{FindQuery, Finder, MatchFindQuery},
     nav::{Nav, Route, SpotifyUrl},
     playback::{
-        NowPlaying, Playable, PlayableMatcher, Playback, PlaybackOrigin, PlaybackPayload,
-        PlaybackState, QueueBehavior, QueueEntry,
+        AutoplayRequest, NowPlaying, Playable, PlayableMatcher, Playback, PlaybackOrigin,
+        PlaybackPayload, PlaybackState, QueueBehavior, QueueEntry,
     },
     playlist::{
         Playlist, PlaylistAddTrack, PlaylistDetail, PlaylistLink, PlaylistRemoveTrack,
