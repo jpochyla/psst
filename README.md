@@ -29,6 +29,14 @@ You can download the latest release for Windows, Linux, and macOS from the [GitH
 
 Unofficial builds of Psst are also available through the [AUR](https://aur.archlinux.org/packages/psst-git) and [Homebrew](https://formulae.brew.sh/cask/psst).
 
+## Spotify Soloist
+
+Spotify refuses the audio keys that Psst needs to more and more accounts ([#766](https://github.com/jpochyla/psst/issues/766)).
+Everything loads then, but no track plays.
+
+Psst can play through [Spotify Soloist](https://developer.spotify.com/documentation/soloist) instead, Spotify's official player without a user interface.
+See [Playing through Spotify Soloist](docs/soloist.md) for how to set it up.
+
 ## Building
 
 On all platforms, the **latest [Rust](https://rustup.rs/) stable** (at least 1.65.0) is required.
