@@ -1,6 +1,7 @@
 pub mod file;
 pub mod item;
 pub mod queue;
+pub mod soloist;
 mod storage;
 mod worker;
 
@@ -20,6 +21,7 @@ use self::{
     file::MediaPath,
     item::{LoadedPlaybackItem, PlaybackItem},
     queue::{Queue, QueueBehavior},
+    soloist::{SoloistEvent, SoloistStatus},
     worker::PlaybackManager,
 };
 
@@ -104,7 +106,10 @@ impl Player {
             | PlayerEvent::Resuming { .. }
             | PlayerEvent::Stopped
             | PlayerEvent::QueueEnding
-            | PlayerEvent::Blocked { .. } => {}
+            | PlayerEvent::Blocked { .. }
+            | PlayerEvent::Soloist(_)
+            | PlayerEvent::SoloistStatus(_)
+            | PlayerEvent::Shutdown => {}
         };
     }
 
@@ -502,6 +507,12 @@ pub enum PlayerEvent {
     QueueEnding,
     /// The queue is empty.
     Stopped,
+    /// News from Soloist, for the `SoloistPlayer` only.
+    Soloist(SoloistEvent),
+    /// Whether Soloist can play has changed, or keeps it from playing.
+    SoloistStatus(SoloistStatus),
+    /// The player is about to be replaced.  No events follow.
+    Shutdown,
 }
 
 enum PlayerState {

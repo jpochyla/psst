@@ -126,15 +126,18 @@ impl Queue {
         self.items.get(position)
     }
 
+    /// The item `skip_to_following` would go to.
     pub fn get_following(&self) -> Option<&PlaybackItem> {
-        if let Some(position) = self.positions.get(self.position).copied() {
-            if let Some(item) = self.items.get(position) {
+        if self.items.is_empty() {
+            return None;
+        }
+        if !matches!(self.behavior, QueueBehavior::LoopTrack) {
+            if let Some(item) = self.user_items.get(self.user_items_position) {
                 return Some(item);
             }
-        } else {
-            return self.user_items.first();
         }
-        None
+        let position = self.positions.get(self.following_position()).copied()?;
+        self.items.get(position)
     }
 
     fn previous_position(&self) -> usize {
@@ -200,6 +203,26 @@ mod tests {
         queue.fill(vec![item(1)], 0);
         queue.set_behaviour(QueueBehavior::LoopAll);
         assert!(queue.has_following());
+    }
+
+    #[test]
+    fn following_is_what_plays_next() {
+        for behavior in [
+            QueueBehavior::Sequential,
+            QueueBehavior::Random,
+            QueueBehavior::LoopTrack,
+            QueueBehavior::LoopAll,
+        ] {
+            let mut queue = Queue::new();
+            queue.fill(vec![item(1), item(2), item(3)], 0);
+            queue.set_behaviour(behavior);
+            queue.add(item(4));
+            for _ in 0..6 {
+                let following = queue.get_following().copied();
+                queue.skip_to_following();
+                assert_eq!(following, queue.get_current().copied());
+            }
+        }
     }
 
     #[test]

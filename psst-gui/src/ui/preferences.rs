@@ -6,7 +6,7 @@ use crate::{
     cmd,
     data::{
         AppState, AudioQuality, Authentication, Config, Preferences, PreferencesTab, Promise,
-        SliderScrollScale, Theme,
+        SliderScrollScale, SoloistPreferences, Theme,
     },
     widget::{icons, Async, Border, Checkbox, MyWidgetExt},
 };
@@ -17,9 +17,9 @@ use druid::{
         RadioGroup, SizedBox, Slider, TextBox, ViewSwitcher,
     },
     Color, Data, Env, Event, EventCtx, Insets, Lens, LensExt, LifeCycle, LifeCycleCtx, Selector,
-    Widget, WidgetExt,
+    Target, Widget, WidgetExt,
 };
-use psst_core::{connection::Credentials, lastfm, oauth, session::SessionConfig};
+use psst_core::{connection::Credentials, lastfm, oauth, player::soloist, session::SessionConfig};
 
 use super::{icons::SvgIcon, theme};
 
@@ -458,6 +458,8 @@ fn account_tab_widget(tab: AccountTab) -> impl Widget<AppState> {
     if matches!(tab, AccountTab::InPreferences) {
         col = col
             .with_spacer(theme::grid(2.0))
+            .with_child(soloist_widget())
+            .with_spacer(theme::grid(2.0))
             .with_child(Label::new("Last.fm Account").with_font(theme::UI_FONT_MEDIUM))
             .with_spacer(theme::grid(1.0))
             .with_child(
@@ -480,6 +482,178 @@ fn account_tab_widget(tab: AccountTab) -> impl Widget<AppState> {
             ));
     }
     col.controller(Authenticate::new(tab))
+}
+
+fn soloist_widget() -> impl Widget<AppState> {
+    Flex::column()
+        .cross_axis_alignment(CrossAxisAlignment::Start)
+        .with_child(Label::new("Spotify Soloist").with_font(theme::UI_FONT_MEDIUM))
+        .with_spacer(theme::grid(1.0))
+        .with_child(
+            Label::new(
+                "Spotify's own player, running in the background. Use it if Spotify refuses the \
+                 audio keys for your account. Download it, then enter your own API key.",
+            )
+            .with_text_color(theme::PLACEHOLDER_COLOR)
+            .with_line_break_mode(LineBreaking::WordWrap),
+        )
+        .with_spacer(theme::grid(2.0))
+        .with_child(soloist_install_widget())
+        .with_spacer(theme::grid(1.0))
+        .with_child(ViewSwitcher::new(
+            |data: &AppState, _| data.config.soloist_api_key.is_some(),
+            |has_key, _, _| {
+                if *has_key {
+                    soloist_connected_view().boxed()
+                } else {
+                    soloist_disconnected_view().boxed()
+                }
+            },
+        ))
+        .controller(SoloistController)
+}
+
+fn soloist_install_widget() -> impl Widget<AppState> {
+    Flex::row()
+        .with_child(
+            Button::dynamic(|_: &AppState, _| {
+                if is_soloist_installed() {
+                    "Update Soloist".into()
+                } else {
+                    "Download Soloist".into()
+                }
+            })
+            .on_left_click(|ctx, _, _, _| {
+                ctx.submit_command(SoloistController::INSTALL);
+            }),
+        )
+        .with_spacer(theme::grid(1.0))
+        .with_child(
+            Async::new(
+                || Label::new("Downloading from Spotify...").with_text_size(theme::TEXT_SIZE_SMALL),
+                || {
+                    Label::dynamic(|version: &String, _| format!("Installed: {version}"))
+                        .with_text_size(theme::TEXT_SIZE_SMALL)
+                },
+                || {
+                    Label::dynamic(|err: &String, _| err.to_owned())
+                        .with_text_size(theme::TEXT_SIZE_SMALL)
+                        .with_text_color(druid::Color::RED)
+                },
+            )
+            .lens(
+                AppState::preferences
+                    .then(Preferences::soloist)
+                    .then(SoloistPreferences::install),
+            ),
+        )
+}
+
+fn is_soloist_installed() -> bool {
+    Config::soloist_dir().is_some_and(|dir| soloist::install::installed_binary(&dir).is_file())
+}
+
+fn soloist_disconnected_view() -> impl Widget<AppState> {
+    Flex::column()
+        .cross_axis_alignment(CrossAxisAlignment::Start)
+        .with_child(make_input_row(
+            "API Key:",
+            "Enter your Soloist API key",
+            AppState::preferences
+                .then(Preferences::soloist)
+                .then(SoloistPreferences::api_key_input),
+        ))
+        .with_spacer(theme::grid(1.0))
+        .with_child(
+            Flex::row()
+                .with_child(Button::new("Play through Soloist").on_click(
+                    |_, data: &mut AppState, _| {
+                        let key = data.preferences.soloist.api_key_input.trim().to_string();
+                        if !key.is_empty() {
+                            data.preferences.soloist.api_key_input.clear();
+                            data.config.soloist_api_key = Some(key);
+                            data.config.save();
+                        }
+                    },
+                ))
+                .with_spacer(theme::grid(1.0))
+                .with_child(Button::new("Get API Key").on_click(|_, _, _| {
+                    open::that("https://developer.spotify.com/dashboard/soloist").ok();
+                })),
+        )
+}
+
+fn soloist_connected_view() -> impl Widget<AppState> {
+    Flex::column()
+        .cross_axis_alignment(CrossAxisAlignment::Start)
+        .with_child(
+            Label::dynamic(|status: &String, _| status.to_owned())
+                .with_line_break_mode(LineBreaking::WordWrap)
+                .lens(
+                    AppState::preferences
+                        .then(Preferences::soloist)
+                        .then(SoloistPreferences::status),
+                ),
+        )
+        .with_spacer(theme::grid(1.0))
+        .with_child(
+            Button::new("Stop Using Soloist").on_click(|_, data: &mut AppState, _| {
+                data.config.soloist_api_key = None;
+                data.config.save();
+            }),
+        )
+}
+
+struct SoloistController;
+
+impl SoloistController {
+    const INSTALL: Selector = Selector::new("app.preferences.soloist.install");
+    const INSTALLED: Selector<Result<String, String>> =
+        Selector::new("app.preferences.soloist.installed");
+}
+
+impl<W: Widget<AppState>> Controller<AppState, W> for SoloistController {
+    fn event(
+        &mut self,
+        child: &mut W,
+        ctx: &mut EventCtx,
+        event: &Event,
+        data: &mut AppState,
+        env: &Env,
+    ) {
+        match event {
+            Event::Command(cmd) if cmd.is(Self::INSTALL) => {
+                if !data.preferences.soloist.install.is_deferred(&()) {
+                    data.preferences.soloist.install.defer_default();
+                    let sink = ctx.get_external_handle();
+                    let widget_id = ctx.widget_id();
+                    thread::spawn(move || {
+                        let result = Config::soloist_dir()
+                            .ok_or_else(|| "Cannot find the config folder".to_string())
+                            .and_then(|dir| {
+                                soloist::install::install(&dir, Config::proxy().as_deref())
+                                    .map_err(|err| err.to_string())
+                            });
+                        sink.submit_command(Self::INSTALLED, result, widget_id).ok();
+                    });
+                }
+                ctx.set_handled();
+            }
+            Event::Command(cmd) if cmd.is(Self::INSTALLED) => {
+                let result = cmd.get_unchecked(Self::INSTALLED).to_owned();
+                let is_in_use = data.config.soloist_api_key.is_some();
+                if result.is_ok() && is_in_use {
+                    ctx.submit_command(cmd::PLAYBACK_RESTART_PLAYER.to(Target::Global));
+                }
+                data.preferences
+                    .soloist
+                    .install
+                    .resolve_or_reject((), result);
+                ctx.set_handled();
+            }
+            _ => child.event(ctx, event, data, env),
+        }
+    }
 }
 
 fn lastfm_connected_view() -> impl Widget<AppState> {
