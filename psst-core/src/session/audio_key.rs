@@ -49,31 +49,29 @@ impl AudioKeyDispatcher {
 
     pub fn handle_aes_key(&mut self, msg: ShannonMsg) {
         let mut payload = Cursor::new(msg.payload);
-        let seq = payload.read_u32::<BE>().unwrap();
-
-        if let Some(tx) = self.pending.remove(&seq) {
-            let mut key = [0_u8; 16];
-            payload.read_exact(&mut key).unwrap();
-
-            if tx.send(Ok(AudioKey(key))).is_err() {
-                log::warn!("missing receiver for audio key, seq: {seq}");
+        if let Ok(seq) = payload.read_u32::<BE>() {
+            if let Some(tx) = self.pending.remove(&seq) {
+                let mut key = [0_u8; 16];
+                if payload.read_exact(&mut key).is_ok() {
+                    if tx.send(Ok(AudioKey(key))).is_err() {
+                        log::warn!("missing receiver for audio key, seq: {seq}");
+                    }
+                }
+            } else {
+                log::warn!("received unexpected audio key msg, seq: {seq}");
             }
-        } else {
-            log::warn!("received unexpected audio key msg, seq: {seq}");
         }
     }
 
     pub fn handle_aes_key_error(&mut self, msg: ShannonMsg) {
         let mut payload = Cursor::new(msg.payload);
-        let seq = payload.read_u32::<BE>().unwrap();
-
-        if let Some(tx) = self.pending.remove(&seq) {
-            log::error!("audio key error");
-            if tx.send(Err(Error::AudioKeyRejected)).is_err() {
-                log::warn!("missing receiver for audio key error, seq: {seq}");
+        if let Ok(seq) = payload.read_u32::<BE>() {
+            if let Some(tx) = self.pending.remove(&seq) {
+                log::error!("audio key error");
+                let _ = tx.send(Err(Error::AudioKeyRejected));
+            } else {
+                log::warn!("received unknown audio key error, seq: {seq}");
             }
-        } else {
-            log::warn!("received unknown audio key, seq: {seq}");
         }
     }
 }
